@@ -80,7 +80,7 @@ func newForum(t *testing.T) *fakeForum {
 					if n <= 20 {
 						ps = append(ps, one(id, n))
 					}
-					if isBlue(s[n-1].who) {
+					if isBlue(s[n-1].who) && (n < 19 || id != 10) { // (the real one leaves the newest out)
 						tr = append(tr, map[string]any{"group": "community-manager", "post_number": n})
 					}
 				}
@@ -107,6 +107,7 @@ func feedItem(title, link, about string, at time.Time) string {
 
 func TestPosts(t *testing.T) {
 	f := newForum(t)
+	long := "We are \\changing\\ things " + strings.Repeat("next week, all of them, ", 40) + "and I mean \"all\" of them || the end."
 	noon := time.Now().UTC().Truncate(24 * time.Hour).Add(-4 * time.Hour) // noon on the west coast, some hours ago
 	if time.Since(noon) < 5*time.Hour {
 		noon = noon.Add(-24 * time.Hour)
@@ -115,9 +116,9 @@ func TestPosts(t *testing.T) {
 	date := func(d int) string { return day(d).Format("January 2, 2006") }
 	f.titles[10] = "Game Hotfixes - " + date(2)
 	for d := 24; d >= 2; d-- { // more than the first page has
-		f.topics[10] = append(f.topics[10], said{"Bluebell", fmt.Sprintf("<p><strong>Classes</strong></p>\n<ul>\n<li><strong>Rogue</strong>\n<ul>\n<li>Change %d is here for everybody to read.</li>\n</ul>\n</li>\n</ul>", d), day(d)})
+		f.topics[10] = append(f.topics[10], said{"Bluebell", fmt.Sprintf("<p><strong>"+date(d)+"</strong></p><p><strong>Classes</strong></p>\n<ul>\n<li><strong>Rogue</strong>\n<ul>\n<li>Change %d is here for everybody to read.</li>\n</ul>\n</li>\n</ul>", d), day(d)})
 	}
-	f.titles[20], f.topics[20] = "Tuning &amp; more, soon", []said{{"Bluebell", "<p>We are changing things next week, all of them.</p>", day(1)}, {"Player", "<p>No!</p>", day(1)}}
+	f.titles[20], f.topics[20] = "Tuning &amp; more, soon", []said{{"Bluebell", "<p>" + long + "</p>", day(1)}, {"Player", "<p>No!</p>", day(1)}}
 	f.titles[30], f.topics[30] = "Just players", []said{{"Player", "<p>Hi</p>", day(1)}}
 	f.titles[40] = "Why is the sky blue"
 	for i := 0; i < 24; i++ {
@@ -125,7 +126,7 @@ func TestPosts(t *testing.T) {
 	}
 	f.topics[40] = append(f.topics[40], said{"Bluebell", `<aside class="quote"><div class="title"><img class="avatar" src="x"> Player:</div><blockquote><p>Why?</p></blockquote></aside><p>Because we painted it.</p>`, day(3)})
 	news := "https://news.blizzard.com/en-us/article/1/a-big-day"
-	f.feed = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>` + feedItem("Why is the sky blue", "https://us.forums.blizzard.com/en/wow/t/40/25", "x", day(3)) + feedItem("A Big Day", news, "Something &amp;amp; big.", day(4)) + feedItem("Game Hotfixes - "+date(2), "https://news.blizzard.com/en-us/article/2/x", "again", day(2)) +
+	f.feed = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>` + feedItem("Why is the sky blue", "https://us.forums.blizzard.com/en/wow/t/40/25", "x", day(3)) + feedItem("Game Hotfixes - "+date(3), "https://us.forums.blizzard.com/en/wow/t/10/22", "x", day(3)) + feedItem("A Big Day", news, "Something &amp;amp; big.", day(4)) + feedItem("Game Hotfixes - "+date(2), "https://news.blizzard.com/en-us/article/2/x", "again", day(2)) +
 		feedItem("Bad", "https://evil.example/t/1", "x", day(1)) + feedItem("Long ago", "https://us.forums.blizzard.com/en/wow/t/99", "x", day(90)) + `</channel></rss>`
 
 	a := ready(t, "http://127.0.0.1:1")
@@ -158,7 +159,7 @@ func TestPosts(t *testing.T) {
 	if x := d["10:22"]; str(x, "title") != "Game Hotfixes - "+date(3) {
 		t.Error("the ones before need their own day:", str(x, "title"))
 	}
-	if x := d["20:1"]; str(x, "kind") != "post" || str(x, "url") != forumHome+"/t/20/1" || str(x, "sum") == "" {
+	if x := d["20:1"]; str(x, "kind") != "post" || str(x, "url") != forumHome+"/t/20/1" || str(x, "sum") == "" || str(x, "body", "1", "t") != strings.ReplaceAll(long, "||", "||||") {
 		t.Error("a topic of theirs:", x)
 	}
 	if x := d["40:25"]; str(x, "kind") != "reply" || str(x, "body", "1", "k") != "q" || str(x, "body", "3", "t") != "Because we painted it." {
@@ -167,7 +168,12 @@ func TestPosts(t *testing.T) {
 	if x := d[news]; str(x, "kind") != "news" || str(x, "body", "1", "t") != "Something & big." {
 		t.Error("news:", x)
 	}
-	if len(d) != 14+1+1+1 {
+	for n := 7; n <= 23; n++ {
+		if d["10:"+strconv.Itoa(n)] == nil {
+			t.Error("a hole in the list:", n)
+		}
+	}
+	if len(d) != 17+1+1+1 {
 		t.Error("too much or too little:", len(d))
 	}
 	for i := 1; i <= postsFresh; i++ {
@@ -178,14 +184,14 @@ func TestPosts(t *testing.T) {
 	if toc, _ := os.ReadFile(filepath.Join(a.set.AddOns, postsNew+"1", postsNew+"1.toc")); !strings.Contains(string(toc), "## LoadOnDemand: 1") || !strings.Contains(string(toc), `WoWMobile_BluePosts\icon`) {
 		t.Error(string(toc))
 	}
-	// nothing new: two small questions
+	// nothing new: few small questions
 	f.hits = nil
 	if p.step(); len(f.hits) != 2 {
 		t.Error("it asks too much:", f.hits)
 	}
 	// a new entry in the list, and a changed one
 	f.titles[10] = "Game Hotfixes - " + date(0)
-	f.topics[10] = append(f.topics[10], said{"Bluebell", "<p>Fresh from the oven, today's list.</p>", day(0)})
+	f.topics[10] = append(f.topics[10], said{"Bluebell", "<p><strong>" + date(0) + "</strong></p><p>Fresh from the oven, today's list.</p>", day(0)})
 	p.step()
 	d = read(postsAddon)
 	if str(d["10:24"], "title") != "Game Hotfixes - "+date(0) || str(d["10:23"], "title") != "Game Hotfixes - "+date(2) {

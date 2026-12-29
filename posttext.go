@@ -54,6 +54,41 @@ func summary(body list) string {
 	return ""
 }
 
+// Something to read, and not a name: as long as it is, with its quotation marks. Still only ever text for Lua.
+type prose string
+
+func (p prose) lua() string {
+	var b strings.Builder
+	for _, r := range short(string(p), 6000) {
+		switch {
+		case r < 32 || r == 127 || r == 0xFFFD || r == 0x2028 || r == 0x2029:
+		case r == '"' || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return `"` + b.String() + `"`
+}
+func readable(body list) list {
+	out := make(list, len(body))
+	for i, x := range body {
+		o := obj{}
+		if m, ok := x.(obj); ok {
+			for k, v := range m {
+				if s, ok := v.(string); ok && k == "t" {
+					o[k] = prose(s)
+				} else {
+					o[k] = v
+				}
+			}
+		}
+		out[i] = o
+	}
+	return out
+}
+
 // the lines, and whether there were pictures
 func blocks(cooked string) (out list, pics bool) {
 	type level struct{ n int } // of a numbered list: how far it is

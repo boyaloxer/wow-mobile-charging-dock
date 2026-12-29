@@ -56,6 +56,7 @@ type topic struct {
 	Checked int64
 }
 type postsKept struct {
+	V      int              // another number after what is kept has changed: then all is read anew
 	Posts  map[string]*post // "topic:number", or the address of a news page
 	Topics map[string]*topic
 	Gone   map[string]int64 // could not be read: not again for a day
@@ -84,6 +85,9 @@ func newPosts(a *app, home, feed string) *posts {
 	p := &posts{a: a, home: home, feed: feed, pause: time.Second, file: filepath.Join(a.dir, "blueposts.json"), wake: make(chan struct{}, 1), client: &http.Client{Timeout: 40 * time.Second}}
 	if b, err := os.ReadFile(p.file); err == nil {
 		json.Unmarshal(b, &p.s)
+	}
+	if p.s.V != 3 {
+		p.s = postsKept{V: 3}
 	}
 	if p.s.Posts == nil {
 		p.s.Posts = map[string]*post{}
@@ -170,8 +174,11 @@ func moment(s string) int64 {
 
 var dateIn = regexp.MustCompile(`(January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}(, \d{4})?`)
 
-// a list that goes on is renamed with each entry: the older ones get their own day back
-func titleOf(title string, at int64, newest bool) string {
+// A list that goes on is renamed with each entry: the older ones get their own day back. It stands in their first line; else it is the day they were written.
+func titleOf(title, line string, at int64, newest bool) string {
+	if dateIn.FindString(line) == line && line != "" && strings.Contains(line, ",") && strings.Contains(dateIn.FindString(title), ",") {
+		return dateIn.ReplaceAllLiteralString(title, line)
+	}
 	if newest || at == 0 {
 		return title
 	}
@@ -195,7 +202,11 @@ func (p *posts) keep(t *topic, id string, x any, newest bool) {
 	}
 	k := &post{Title: plainText(t.Title), By: plainText(str(x, "username")), Role: plainText(str(x, "user_title")), At: at, Body: body, Pics: pics, URL: fmt.Sprintf("%s/t/%s/%d", forumHome, id, n), Kind: "post"}
 	if t.Alone {
-		k.Title = titleOf(k.Title, at, newest)
+		line := str(body[0], "t")
+		k.Title = titleOf(k.Title, line, at, newest)
+		if len(body) > 1 && strings.HasSuffix(k.Title, line) { // the title says it already
+			k.Body = body[1:]
+		}
 	}
 	switch {
 	case strings.Contains(low(t.Title), "hotfix") && t.Own:
@@ -259,18 +270,20 @@ func (p *posts) readTopic(id string, want int) error {
 			add(n)
 		}
 	}
-	add(want)
+	if !seen[1] { // (in a topic of their own the way from post to post leads there, past all that is between)
+		add(want)
+	}
 	sort.Ints(ns)
 	if len(ns) == 0 {
 		return errGone
 	}
 	t := &topic{Title: str(d, "title"), Own: seen[1], Checked: now()}
-	t.Alone = t.Own && len(ns) >= int(num(d, "posts_count"))-1 && len(ns) > 1
+	t.Alone = t.Own && len(ns) > 1 && (len(ns) >= int(num(d, "posts_count"))-1 || strings.Contains(low(t.Title), "hotfix"))
 	for i := max(0, len(ns)-14); i < len(ns); i++ {
 		n, x := ns[i], here[ns[i]]
 		if x == nil {
 			if k := p.s.Posts[id+":"+strconv.Itoa(n)]; k != nil && i < len(ns)-1 { // known already
-				k.Title = titleOf(plainText(t.Title), k.At, false)
+				t.Last, t.At = n, k.At
 				continue
 			}
 			p.Unlock()
@@ -291,6 +304,26 @@ func (p *posts) readTopic(id string, want int) error {
 	}
 	if t.Last == 0 {
 		return errGone
+	}
+	for i := 0; i < 20; i++ { // what the topic says of itself can be behind: each post knows the next one
+		p.Unlock()
+		x, err := p.json("/posts/by_number/" + id + "/" + strconv.Itoa(t.Last) + ".json")
+		p.Lock()
+		if err == errGone {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		n := int(num(x, "next_tracked_post", "post_number"))
+		if blue(x) {
+			p.keep(t, id, x, n <= t.Last)
+			t.At = moment(str(x, "created_at"))
+		}
+		if n <= t.Last {
+			break
+		}
+		t.Last = n
 	}
 	p.s.Topics[id] = t
 	return nil
@@ -558,7 +591,10 @@ func (p *posts) export(addons string) {
 		l := list{}
 		for _, k := range keys[:min(len(keys), most)] {
 			x := p.s.Posts[k]
-			o := obj{"id": k, "title": x.Title, "by": x.By, "role": or(x.Role), "kind": x.Kind, "url": x.URL, "sum": or(x.Sum), "t": x.At, "body": x.Body}
+			o := obj{"id": k, "title": prose(x.Title), "by": x.By, "role": or(x.Role), "kind": x.Kind, "url": prose(x.URL), "t": x.At, "body": readable(x.Body)}
+			if x.Sum != "" {
+				o["sum"] = prose(x.Sum)
+			}
 			if x.Pics {
 				o["pics"] = true
 			}
