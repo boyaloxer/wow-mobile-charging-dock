@@ -28,7 +28,7 @@ Prices by Umbral Market, https://umbralmarket.com/forever
 Logs by Warcraft Logs, https://www.warcraftlogs.com
 
 Copyright (C) 2026 boyaloxer. Free software under the GPL-2.0-only: see License.txt.
-Source: https://github.com/boyaloxer/wow-mobile-market
+Source: https://github.com/boyaloxer/wow-mobile-charging-dock
 """
 WIN = """1. Put "Charging Dock (WoW Mobile Companion App).exe" anywhere you like and open it.
 2. The first time, Windows may say "Windows protected your PC", because the program isn't signed.
@@ -40,7 +40,7 @@ MAC = """Needs macOS 13 or newer.
 2. The first time, your Mac will stop it, because the app isn't signed with Apple. Close that message, open
    System Settings > Privacy & Security, scroll down and click "Open Anyway" next to the dock's name.
 """
-LICENSE = open(next(p for p in (os.path.join(HERE, "LICENSE"), os.path.join(HERE, "..", "LICENSE")) if os.path.exists(p))).read()
+LICENSE = open(os.path.join(HERE, "LICENSE")).read()
 def build(system, arch, to, flags=""):
     subprocess.run(["go", "build", "-trimpath", "-ldflags", "-s -w " + flags, "-o", to, "."], cwd=HERE, check=True, env={**os.environ, "GOOS": system, "GOARCH": arch, "CGO_ENABLED": "0"}); return open(to, "rb").read()
 def resource(): # the icon and name Windows shows for the program; go build picks the .syso up by itself

@@ -31,8 +31,8 @@ You need [Go](https://go.dev/dl/). In this folder, `go build` makes the program 
 <summary><b>For maintainers: releases and rules</b></summary>
 
 **A release.** `python3 package.py` puts both downloads in `dist`. It needs Go, Pillow, and [rcodesign](https://github.com/indygreg/apple-platform-rs/releases)
-for the Mac app; with MinGW's `windres` it also renews the icon and version of the Windows program. Then make a release in `wow-mobile-charging-dock` with the
-tag `v` and the version, such as `v0.19`, and upload all three files: both downloads and `checksums.txt`. Without `checksums.txt` nobody is offered the
+for the Mac app; with MinGW's `windres` it also renews the icon and version of the Windows program. Then make a release here with the
+tag `v` and the version, such as `v0.20`, and upload all three files: both downloads and `checksums.txt`. Without `checksums.txt` nobody is offered the
 update. Neither program is signed by a known publisher, so Windows and macOS warn the first time.
 
 **Umbral Market's terms.** One request per auction house an hour, whole houses and not single items, a User-Agent that names the tool, a credit wherever
@@ -41,3 +41,12 @@ prices show, and the data isn't sold or published again: never ship a `Data.lua`
 **Warcraft Logs.** Nothing before the player pressed Allow. With half of the hour's points used it gets nothing ahead of time, and it stops before they run out.
 
 </details>
+
+## License
+
+Copyright (C) 2026 boyaloxer. Free software under the [GPL-2.0-only](LICENSE).
+
+Forks are welcome. The license asks you to keep the copyright notices, say what you changed, and share your version's source under the same license.
+Please also link back here and give your version a name and an icon of its own, so nobody mistakes it for this one.
+
+Not affiliated with Umbral Market, Warcraft Logs or Blizzard Entertainment.
