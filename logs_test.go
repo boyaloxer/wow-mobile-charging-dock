@@ -379,6 +379,59 @@ func TestLogs(t *testing.T) {
 		t.Error("after a restart:", l2.key, l2.s.Me, a.j.of("logs"))
 	}
 }
+
+// what is old is read again, and so is what the player updates
+func TestLogsStayNew(t *testing.T) {
+	f := newFakeWcl(t)
+	a, l, phone := logsAt(t, f)
+	phone("", `["name"] = "Ana Bell",`)
+	if err := l.setKey("my-id", "my-secret"); err != nil {
+		t.Fatal(err)
+	}
+	all(l)
+	me := l.s.Me
+	b, _ := os.ReadFile(filepath.Join(a.set.AddOns, logsAddon, "Data.lua"))
+	d := readLua(string(b), logsAddon)
+	for _, k := range []string{"characters:" + me, "guilds:5", "rankings:201:dps", "reports:abc"} {
+		if at := num(d, "times", k); at < float64(now()-60) || at > float64(now()) {
+			t.Error(k, "has no time:", at)
+		}
+	}
+	// Update, though nothing is an hour old
+	l.s.Chars[me].At, l.s.Guilds["5"].At, l.s.Rankings["201:dps"].At = now()-1800, now()-1800, now()-1800
+	at := now() + 1
+	l.wishes = []wish{{kind: "character", key: me, at: at}, {kind: "guild", key: "5", at: at}, {kind: "rankings", key: "201:dps", at: at}}
+	all(l)
+	if n := now() - 60; l.s.Chars[me].At < n || l.s.Guilds["5"].At < n || l.s.Rankings["201:dps"].At < n {
+		t.Error("Update brought nothing new")
+	}
+	// half a day later the rankings are read again without being asked for
+	l.wishes = nil
+	l.s.Rankings["201:dps"].At = now() - 13*3600
+	all(l)
+	if l.s.Rankings["201:dps"].At < now()-60 {
+		t.Error("the rankings stay old")
+	}
+	// a kill that had no ranking yet
+	k := l.s.Fights["abc:11"]
+	k.At, k.V["t"] = now()-3600, float64(now()-7200)
+	for _, p := range arr(k.V, "players") {
+		p.(obj)["p"] = "-"
+	}
+	l.tries = map[string]int{}
+	if !l.unrankedYet("abc:11") {
+		t.Fatal("it takes - for a ranking")
+	}
+	all(l)
+	if k = l.s.Fights["abc:11"]; k.At < now()-60 {
+		t.Error("a kill without rankings isn't read again")
+	}
+	k.At, k.V["t"], k.V["soon"] = now()-3600, float64(now()-9*86400), true
+	if l.unrankedYet("abc:11") {
+		t.Error("it never gives up")
+	}
+}
+
 func TestLogsTrouble(t *testing.T) {
 	f := newFakeWcl(t)
 	a, l, phone := logsAt(t, f)

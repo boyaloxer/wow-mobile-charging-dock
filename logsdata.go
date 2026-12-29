@@ -65,6 +65,8 @@ func zonesOf(d any) (out list) {
 	return out
 }
 
+func isNum(v any) bool { _, ok := v.(float64); return ok }
+
 func ranksOf(rankings any, speed bool, most int) list {
 	rows := list{}
 	for _, k := range arr(rankings, "rankings") {
@@ -164,7 +166,7 @@ func parsesIn(r any) list {
 					continue
 				}
 				for _, p := range arr(f, "roles", role, "characters") {
-					if n := str(p, "name"); n != "" && dig(p, "rankPercent") != nil {
+					if n := str(p, "name"); n != "" && isNum(dig(p, "rankPercent")) {
 						out = append(out, list{num(f, "encounter", "id"), num(f, "fightID"), float64(i), n, str(p, "class"), str(p, "spec"), num(p, "rankPercent"), r1(num(p, "amount"))})
 					}
 				}
@@ -234,11 +236,17 @@ func fightOf(r any, ab obj, classes map[int]string) obj {
 		rk = d[0]
 	}
 	type score struct{ p, spec any }
-	parse := map[string]score{}
+	parse, soon := map[string]score{}, false
 	for _, role := range []string{"tanks", "healers", "dps"} {
 		for _, p := range arr(rk, "roles", role, "characters") {
 			if parse[str(p, "name")].p == nil {
-				parse[str(p, "name")] = score{dig(p, "rankPercent"), dig(p, "spec")}
+				s := score{nil, dig(p, "spec")}
+				if n, ok := dig(p, "rankPercent").(float64); ok {
+					s.p = n
+				} else { // "-": Warcraft Logs hasn't ranked this kill yet
+					soon = true
+				}
+				parse[str(p, "name")] = s
 			}
 		}
 	}
@@ -274,7 +282,11 @@ func fightOf(r any, ab obj, classes map[int]string) obj {
 			}
 		}
 	}
-	return obj{"b": dig(f, "encounterID"), "name": dig(f, "name"), "code": dig(r, "code"), "f": dig(f, "id"), "kill": dig(f, "kill") == true, "t": when(num(r, "startTime") + t0), "s": secs(t1 - t0), "size": dig(f, "size"), "g": dig(r, "guild", "name"), "gid": dig(r, "guild", "id"), "deaths": dig(rk, "deaths"), "players": order}
+	v := obj{"b": dig(f, "encounterID"), "name": dig(f, "name"), "code": dig(r, "code"), "f": dig(f, "id"), "kill": dig(f, "kill") == true, "t": when(num(r, "startTime") + t0), "s": secs(t1 - t0), "size": dig(f, "size"), "g": dig(r, "guild", "name"), "gid": dig(r, "guild", "id"), "deaths": dig(rk, "deaths"), "players": order}
+	if soon {
+		v["soon"] = true
+	}
+	return v
 }
 
 // r: a report with one fight, its actors and abilities, the events casts, boss, buffs and hits, and the tables done, on and off of one player

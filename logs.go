@@ -308,7 +308,7 @@ func (l *logs) next() *job {
 		for _, z := range zones {
 			for _, b := range arr(z, "bosses") {
 				boss := id(b.(list)[0].(float64))
-				if old(l.s.Rankings[boss+":dps"], 24*time.Hour) && l.tries["r"+boss] < 3 {
+				if old(l.s.Rankings[boss+":dps"], 12*time.Hour) && l.tries["r"+boss] < 3 {
 					return &job{name: "Getting the rankings of " + b.(list)[1].(string), do: func() error { l.tries["r"+boss]++; return l.getRankings(boss) }}
 				}
 			}
@@ -404,6 +404,9 @@ func (l *logs) wholeGuild(g float64) error {
 	if err := l.getGuild("id: "+id(g), 1); err != nil {
 		return err
 	}
+	for _, c := range arr(l.s.Guilds[id(g)].V, "reports") { // one without rankings may have them by now
+		delete(l.tries, "x"+c.(string))
+	}
 	for i := 0; i < 8; i++ {
 		todo := l.unread(id(g))
 		if len(todo) == 0 {
@@ -457,12 +460,26 @@ func (l *logs) ahead(me bool) *job {
 		sort.Slice(best, func(i, j int) bool { return num(best[i], "t") > num(best[j], "t") })
 		for _, p := range best {
 			f := str(p, "code") + ":" + id(num(p, "f"))
-			if l.tries[f+who] < 2 && (l.s.Fights[f] == nil || l.s.Logs[f+":"+l.player(f, who)] == nil) {
+			if l.tries[f+who] < 2 && (l.s.Fights[f] == nil || l.unrankedYet(f) || l.s.Logs[f+":"+l.player(f, who)] == nil) {
 				return &job{name: "Getting " + who + "'s best kills", do: func() error { l.tries[f+who]++; return l.getFight(f, who, false) }}
 			}
 		}
 	}
 	return nil
+}
+
+// a kill that was read before Warcraft Logs had ranked it: read again after a while, for some days
+func (l *logs) unrankedYet(fight string) bool {
+	k := l.s.Fights[fight]
+	if k == nil || !old(k, 30*time.Minute) || now()-int64(num(k.V, "t")) > 4*86400 {
+		return false
+	}
+	for _, p := range arr(k.V, "players") { // ("-": as the dock before 0.21 kept it)
+		if dig(p, "p") == "-" {
+			return true
+		}
+	}
+	return dig(k.V, "soon") == true
 }
 
 // ---- getting things
@@ -743,7 +760,7 @@ func (l *logs) player(fight, name string) string {
 func (l *logs) getFight(key, who string, wanted bool) error {
 	code, n := split(key)
 	k := l.s.Fights[key]
-	if k == nil || wanted {
+	if k == nil || wanted || l.unrankedYet(key) {
 		d, err := l.ask(`query($c: String, $f: [Int]) { reportData { report(code: $c) { code startTime guild { id name } fights(fightIDs: $f) { id encounterID name kill startTime endTime size } rankings(fightIDs: $f, timeframe: Historical) dmg: table(dataType: DamageDone, fightIDs: $f) heal: table(dataType: Healing, fightIDs: $f) taken: table(dataType: DamageTaken, fightIDs: $f) } } }`, map[string]any{"c": code, "f": []int{n}})
 		if err != nil {
 			return err
@@ -815,7 +832,7 @@ func (l *logs) step() (more bool) {
 		}
 		if !l.idle {
 			l.idle = true
-			l.say("info", "Everything is up to date. Your own page is looked at every hour, the rankings every day.")
+			l.say("info", "Everything is up to date. Your own page is looked at every hour, the rankings twice a day.")
 		}
 		return false
 	}
@@ -915,12 +932,15 @@ func trim(m map[string]*kept, most int, keep string) {
 
 // all of it, or only what came in since a moment
 func (l *logs) lua(name string, since int64) []byte {
-	d := obj{"v": 3.0, "at": float64(now()), "zones": l.s.Zones, "me": or(l.s.Me), "abilities": obj{}, "done": obj{}}
+	d := obj{"v": 3.0, "at": float64(now()), "zones": l.s.Zones, "me": or(l.s.Me), "abilities": obj{}, "done": obj{}, "times": obj{}}
 	for shelf, m := range l.s.shelves() {
 		o := obj{}
 		for k, e := range m {
 			if max(e.At, e.Mod) < since {
 				continue
+			}
+			if shelf != "logs" && shelf != "fights" {
+				d["times"].(obj)[shelf+":"+k] = float64(e.At) // how old each page is
 			}
 			if e.L != nil {
 				o[k] = e.L
