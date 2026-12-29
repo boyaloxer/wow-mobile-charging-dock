@@ -166,6 +166,27 @@ func TestFollows(t *testing.T) {
 	}
 }
 
+// Every test here would otherwise start in the AddOns folder of whoever runs it, and write made-up prices into their game.
+func TestMain(m *testing.M) {
+	none, err := os.MkdirTemp("", "no-wow")
+	if err != nil {
+		panic(err)
+	}
+	places = func() []string { return []string{none} }
+	code := m.Run()
+	os.RemoveAll(none)
+	os.Exit(code)
+}
+
+func TestNoRealGame(t *testing.T) {
+	a := newApp(t.TempDir(), "http://127.0.0.1:1")
+	for _, p := range wowPlaces() {
+		if strings.HasPrefix(a.set.AddOns, filepath.Join(p, "World of Warcraft")) {
+			t.Fatal("a test uses the real game's folder:", a.set.AddOns)
+		}
+	}
+}
+
 func TestNoGuess(t *testing.T) {
 	f := newFake(t, 50)
 	a := newApp(t.TempDir(), f.URL)

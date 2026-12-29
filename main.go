@@ -353,8 +353,10 @@ func (a *app) saveSettings() {
 }
 
 // where WoW Forever keeps its addons: the usual places, or else the likeliest one for the player to correct
+var places = wowPlaces // where to look for the game (the tests must never find a real one)
+
 func findAddOns() string {
-	at := wowPlaces()
+	at := places()
 	for _, p := range at {
 		p = filepath.Join(p, "World of Warcraft", "_forever_", "Interface", "AddOns")
 		if st, err := os.Stat(p); err == nil && st.IsDir() {
