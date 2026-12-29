@@ -11,7 +11,7 @@ An addon can't go online or open your own files, so this does it and writes what
 
 Leave it open while you play. The game sees new data after `/reload`, and new pictures after a restart.
 
-**There is no download yet.** Until the first release you have to [build it](#building-it). The Mac version hasn't been tried on a real Mac.
+**Download:** [latest release](https://github.com/boyaloxer/wow-mobile-charging-dock/releases/latest) — Windows and Mac zips, plus `checksums.txt` for updates. The Mac build has not been tried on a real Mac. You can still [build it](#building-it) from source.
 
 ## Good to know
 
