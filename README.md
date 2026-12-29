@@ -7,6 +7,7 @@ An addon can't go online or open your own files, so this does it and writes what
 |---|---|
 | **[Market](https://github.com/boyaloxer/wow-mobile-market)** | Your auction house's prices, once an hour. Data by [Umbral Market](https://umbralmarket.com/forever) |
 | **[Logs](https://github.com/boyaloxer/wow-mobile-logs#your-warcraft-logs-key)** | Rankings, players, guilds and fights, with your own free key. Data by [Warcraft Logs](https://www.warcraftlogs.com) |
+| **Blue Posts** | What Blizzard writes about WoW Forever, from [its forum](https://us.forums.blizzard.com/en/wow), looked at every 10 minutes. The feed of [WoW Forever Info](https://wowforeverinfo.com/blue-tracker/) helps to find replies. No key |
 | **[Custom Art](https://github.com/boyaloxer/wow-mobile-custom-art#adding-your-own)** | Your own pictures and fonts, turned into what the game can show, with glass in the colors of each picture. Nothing goes online |
 
 Leave it open while you play. The game sees new data after `/reload`, and new pictures after a restart.
@@ -39,6 +40,9 @@ update. Neither program is signed by a known publisher, so Windows and macOS war
 prices show, and the data isn't sold or published again: never ship a `Data.lua`.
 
 **Warcraft Logs.** Nothing before the player pressed Allow. With half of the hour's points used it gets nothing ahead of time, and it stops before they run out.
+
+**Blizzard's forum.** One question at a time with a second between them, only while somebody has the app, and never what its `robots.txt` keeps programs away from
+(tracker pages under `/g`, search, the feeds of topics). From WoW Forever Info only the feed, once an hour: its links and short summaries, with a credit.
 
 </details>
 

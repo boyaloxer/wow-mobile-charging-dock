@@ -7,8 +7,8 @@ HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.abspath(sys.arg
 NAME = "Charging Dock (WoW Mobile Companion App)"; VERSION = re.search(r'version = "(.+?)"', open(os.path.join(HERE, "main.go")).read())[1]
 ABOUT = """Charging Dock %s (WoW Mobile Companion App)
 
-Keeps the apps on your WoW Mobile phone charged with what an addon can't get by itself: prices for the Market app, and
-Warcraft Logs for the Logs app. You need the WoW Mobile addon, and the apps you want from these two.
+Keeps the apps on your WoW Mobile phone charged with what an addon can't get by itself: prices for the Market app,
+Warcraft Logs for the Logs app, and Blizzard's posts for the Blue Posts app. You need the WoW Mobile addon, and the apps you want.
 
 %s
 Its window opens. Check in the settings that it has the right AddOns folder.
@@ -20,12 +20,15 @@ Logs: press Allow, then Add API key. It is a V2 client of your free Warcraft Log
    - Copy the client ID, the long code with dashes. The "V1" key in your profile is an older kind and doesn't work here.
 Start WoW again. From then on, /reload in the game brings in what is new.
 
+Blue Posts: nothing to set up. New posts from Blizzard's forum come in every 10 minutes.
+
 Custom Art: add pictures for behind your phone's screen, or a frame around it. Restart WoW to see new ones.
 
 You can close the window: the dock keeps running. Open it again to get the window back. "Quit" is in the settings.
 
 Prices by Umbral Market, https://umbralmarket.com/forever
 Logs by Warcraft Logs, https://www.warcraftlogs.com
+Blue posts from Blizzard's forum, found with the help of WoW Forever Info, https://wowforeverinfo.com
 
 Copyright (C) 2026 boyaloxer. Free software under the GPL-2.0-only: see License.txt.
 Source: https://github.com/boyaloxer/wow-mobile-charging-dock

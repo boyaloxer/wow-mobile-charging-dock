@@ -6,6 +6,7 @@ package main
 import (
 	"net/http"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -23,6 +24,13 @@ func TestServe(t *testing.T) {
 	}
 	phone("", `["name"] = "`+who+`",`)
 	go l.run()
+	if f := newForum(t); true { // and a pretended forum
+		f.titles[1], f.topics[1] = "Hello there", []said{{"Bluebell", "<p>Hello to everybody who reads this.</p>", time.Now().Add(-time.Hour)}}
+		a.posts = newPosts(a, f.URL, f.URL+"/rss.xml")
+		os.MkdirAll(filepath.Join(a.set.AddOns, postsApp), 0o755)
+		os.WriteFile(filepath.Join(a.set.AddOns, postsApp, postsApp+".toc"), []byte("## Title: WoW Mobile: Blue Posts\n## Version: 0.1\n## Dependencies: WoWMobile"), 0o644)
+		go a.posts.run()
+	}
 	s := &http.Server{Addr: "127.0.0.1:47999", Handler: a.handler("127.0.0.1:47999", "k", func() {})}
 	go s.ListenAndServe()
 	time.Sleep(100 * time.Second)
