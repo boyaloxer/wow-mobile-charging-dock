@@ -1,6 +1,6 @@
 # Copyright (C) 2026 boyaloxer
 # SPDX-License-Identifier: GPL-2.0-only
-"""Makes the two downloads. python3 package.py [folder]   (needs go and pillow; rcodesign, if there, signs the Mac app ad hoc)"""
+"""Makes the two downloads. python3 package.py [folder]   (needs go and pillow; rcodesign, or codesign on a Mac, signs the Mac app ad hoc)"""
 import io, os, re, shutil, struct, subprocess, sys, tempfile, zipfile
 from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "dist")
@@ -69,7 +69,7 @@ END
 def fat(*slices): # one Mac program for both kinds of Mac
     head, body, at = struct.pack(">II", 0xCAFEBABE, len(slices)), b"", 1 << 14
     for cpu, sub, b in slices:
-        head += struct.pack(">5I", cpu, sub, at, len(b), 14); pad = -len(b) % (1 << 14); body += b + bytes(pad); at += len(b) + pad
+        head += struct.pack(">5I", cpu, sub, at, len(b), 14); body += bytes(-len(body) % (1 << 14)) + b; at += len(b) + -len(b) % (1 << 14) # (codesign allows nothing after the last one)
     return head + bytes((1 << 14) - len(head)) + body
 def pack(file, items):
     with zipfile.ZipFile(os.path.join(OUT, file), "w", zipfile.ZIP_DEFLATED) as z:
@@ -91,6 +91,7 @@ with tempfile.TemporaryDirectory() as t:
     open(app + "/Contents/Info.plist", "w").write('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n'
         + "".join(f"<key>{k}</key><string>{v}</string>\n" for k, v in keys.items()) + "<key>LSUIElement</key><true/>\n</dict></plist>\n")
     if shutil.which("rcodesign"): subprocess.run(["rcodesign", "sign", app], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    elif shutil.which("codesign"): subprocess.run(["codesign", "--force", "-s", "-", app], check=True) # on a Mac
     else: print("no rcodesign: the Mac app is not signed at all, and newer Macs may call it damaged")
     files = [os.path.join(d, f) for d, _, fs in os.walk(app) for f in fs]
     pack(f"Charging-Dock-{VERSION}-Mac.zip", [(os.path.relpath(f, t), open(f, "rb").read(), 0o755 if f == main else 0o644) for f in sorted(files)] + [("Read me.txt", ABOUT % (VERSION, MAC), 0o644), ("License.txt", LICENSE, 0o644)])
