@@ -435,3 +435,57 @@ func TestGameIcon(t *testing.T) {
 		os.WriteFile(out, icon, 0o644)
 	}
 }
+
+// the restart is asked for until the game has found the prices, not only until it saves something
+func TestRestartIsAskedFor(t *testing.T) {
+	f := newFake(t, 50)
+	a := ready(t, f.URL)
+	a.step()
+	made := a.view().Made
+	if made == 0 {
+		t.Fatal("new prices, and nobody asks for a restart")
+	}
+	saved := func(account, market string, at int64) {
+		p := filepath.Join(filepath.Dir(filepath.Dir(a.set.AddOns)), "WTF", "Account", account, "SavedVariables", "WoWMobile.lua")
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("WoWMobileDB = {\n[\"chars\"] = {\n[\"Ana\"] = {\n[\"market\"] = {\n[\"found\"] = true,\n},\n},\n},\n[\"apps\"] = {\n[\"market\"] = {\n"+market+"},\n},\n}\n"), 0o644)
+		os.Chtimes(p, time.Unix(at, 0), time.Unix(at, 0))
+	}
+	for _, x := range []struct {
+		what, market string
+		at           int64
+		asks         bool
+	}{
+		{"a logout or /reload without a restart", "[\"found\"] = false,\n", made + 60, true},
+		{"the same, with prices it read some time before", "[\"found\"] = false,\n[\"live\"] = \"US PvP Alliance\",\n", made + 60, true},
+		{"an older Market on samples", "[\"live\"] = 1,\n", made + 60, true},
+		{"an older Market that wasn't opened", "", made + 60, true},
+		{"saved before the prices came", "[\"found\"] = true,\n", made - 60, true},
+		{"the game was restarted", "[\"found\"] = true,\n", made + 60, false},
+		{"an older Market with real prices", "[\"live\"] = \"US PvP Alliance\",\n", made + 60, false},
+	} {
+		a.set.Made = made
+		saved("ME", x.market, x.at)
+		a.follow()
+		if asks := a.view().Made > 0; asks != x.asks {
+			t.Errorf("%s: asks for a restart: %v", x.what, asks)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(a.dir, "settings.json")); !strings.Contains(string(b), `"Made": 0`) {
+		t.Error("forgotten when the dock starts again")
+	}
+	a.set.Made = made
+	saved("ME", "[\"found\"] = false,\n", made+60)
+	saved("TWO", "[\"found\"] = true,\n", made+60)
+	if a.follow(); a.view().Made != 0 {
+		t.Error("another account has seen it")
+	}
+	a.step()
+	if a.export(); a.view().Made != 0 {
+		t.Error("newer prices in the same addon need no restart")
+	}
+	os.RemoveAll(filepath.Join(a.set.AddOns, dataAddon))
+	if a.export(); a.view().Made == 0 {
+		t.Error("the addon came anew, so the game has to look again")
+	}
+}

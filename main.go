@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "0.25"
+const version = "0.26"
 const home = "https://umbralmarket.com"
 const port = "47616"
 
@@ -63,7 +63,7 @@ type settings struct {
 	Follow          bool  // the house of the character played last
 	AddOns          string
 	Paused          bool
-	Made            int64 // when the prices' addon first came into the AddOns folder: the game sees it after a restart
+	Made            int64 // when the prices' addon first came into the AddOns folder, until the game has found it: that takes a restart
 	Until           int64 // we were asked to stay away until then
 	Off             bool  // no prices, please
 	Boot            bool  // start with the computer
@@ -136,6 +136,11 @@ func (a *app) follow() bool {
 	a.Lock()
 	defer a.Unlock()
 	a.seen = readPlaying(a.set.AddOns)
+	if a.set.Made > 0 && foundPrices(a.set.AddOns, a.set.Made) {
+		a.set.Made = 0
+		a.saveSettings()
+		a.say("ok", "The game has found the prices.")
+	}
 	if !a.set.Follow || !a.seen.valid() || a.seen == a.set.House {
 		return false
 	}
@@ -421,7 +426,7 @@ type view struct {
 	Folder                                                                                   bool // is the AddOns folder there
 	PhoneVersion                                                                             string
 	Apps                                                                                     []extension
-	Wrote, Saved, Made                                                                       int64 // when the prices were written, when the game last saved (logout or /reload), when their addon was made
+	Wrote, Saved, Made                                                                       int64 // when the prices were written, when the game last saved (logout or /reload), when their addon was made (0: the game has found it)
 }
 
 // numbers for the page, taken while the store is at rest

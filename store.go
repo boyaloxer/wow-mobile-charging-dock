@@ -470,6 +470,30 @@ func readPlaying(addons string) (h house) { // of all accounts, the character pl
 	return h
 }
 
+// has the game found the prices' addon, which came at that time? A save alone doesn't tell: a logout or /reload saves as well, and
+// the game looks for new addons only when it starts. So Market writes down whether it is there; before 0.18, only that it read it.
+func foundPrices(addons string, made int64) bool {
+	for _, f := range phoneData(addons) {
+		st, err := os.Stat(f)
+		if err != nil || st.ModTime().Unix() <= made {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		market := dig(readLua(string(b), "WoWMobileDB"), "apps", "market")
+		if found, ok := dig(market, "found").(bool); ok {
+			if found {
+				return true
+			}
+		} else if str(market, "live") != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func readStars(addons string) (ids []int) {
 	had := map[int]bool{}
 	for _, f := range phoneData(addons) {
