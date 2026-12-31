@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "0.28"
+const version = "0.29"
 const home = "https://umbralmarket.com"
 const port = "47616"
 
@@ -554,7 +554,7 @@ func (a *app) handler(host, key string, quit func()) http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' https://umbralmarket.com https://assets.rpglogs.com; connect-src 'self'; font-src 'self'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' https://umbralmarket.com https://assets.rpglogs.com https://d2ertrwg9e34np.cloudfront.net; connect-src 'self'; font-src 'self'; frame-ancestors 'none'")
 		fmt.Fprint(w, strings.NewReplacer("{{KEY}}", key, "{{VER}}", version).Replace(pageHTML))
 	})
 	m.HandleFunc("GET /art/{name}", func(w http.ResponseWriter, r *http.Request) {
