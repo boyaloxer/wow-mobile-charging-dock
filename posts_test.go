@@ -181,7 +181,7 @@ func TestPosts(t *testing.T) {
 			t.Error("the files for while you play:", n)
 		}
 	}
-	if toc, _ := os.ReadFile(filepath.Join(a.set.AddOns, postsNew+"1", postsNew+"1.toc")); !strings.Contains(string(toc), "## LoadOnDemand: 1") || !strings.Contains(string(toc), `WoWMobile_BluePosts\icon`) {
+	if toc, _ := os.ReadFile(filepath.Join(a.set.AddOns, postsNew+"1", postsNew+"1.toc")); !strings.Contains(string(toc), "## LoadOnDemand: 1") || !strings.Contains(string(toc), "## Group: WoWMobile\n") || !strings.Contains(string(toc), `WoWMobile_BluePosts\icon`) {
 		t.Error(string(toc))
 	}
 	// nothing new: few small questions

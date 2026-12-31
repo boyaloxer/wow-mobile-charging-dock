@@ -744,7 +744,7 @@ func (g *gallery) export() error {
 		s := p.Out.Screen
 		fmt.Fprintf(&frames, "{id=%s,name=%s,file=%s,mask=%s,w=%d,h=%d,screen={%d,%d,%d,%d},corner=%d},\n", luaText(p.ID), luaText(p.Name), luaText(f), luaText(f+"m"), p.Out.W, p.Out.H, s[0], s[1], s[2], s[3], p.Out.Corner)
 	}
-	toc := "## Interface: 16001\n## Title: WoW Mobile: Your pictures\n## Notes: For the Custom Art app. Written by the Charging Dock (WoW Mobile Companion App).\n## Version: " + version + "\n## IconTexture: Interface\\AddOns\\WoWMobile_CustomArt\\icon\n## LoadOnDemand: 1\n\nData.lua\n"
+	toc := "## Interface: 16001\n## Title: WoW Mobile: Your pictures\n## Notes: For the Custom Art app. Written by the Charging Dock (WoW Mobile Companion App).\n## Version: " + version + "\n## IconTexture: Interface\\AddOns\\WoWMobile_CustomArt\\icon\n## Group: WoWMobile\n## LoadOnDemand: 1\n\nData.lua\n"
 	if err := writeFile(filepath.Join(dir, artAddon+".toc"), []byte(toc)); err != nil {
 		return g.failed(err)
 	}

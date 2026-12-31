@@ -1007,7 +1007,7 @@ func writeAddon(addons, name, title, about string, data []byte, also ...string) 
 	if strings.HasPrefix(name, postsApp) {
 		of = postsApp
 	}
-	toc := "## Interface: 16001\n## Title: WoW Mobile: " + title + "\n## Notes: " + about + "\n## Version: " + version + "\n## IconTexture: Interface\\AddOns\\" + of + "\\icon\n## Group: " + of + "\n## LoadOnDemand: 1\n\nData.lua\n"
+	toc := "## Interface: 16001\n## Title: WoW Mobile: " + title + "\n## Notes: " + about + "\n## Version: " + version + "\n## IconTexture: Interface\\AddOns\\" + of + "\\icon\n## Group: WoWMobile\n## LoadOnDemand: 1\n\nData.lua\n"
 	for _, x := range also {
 		toc += x + "\n"
 	}

@@ -623,7 +623,7 @@ func (p *posts) export(addons string) {
 	err := writeAddon(addons, postsAddon, "Blue Posts data", "What Blizzard wrote on its forum, brought by the Charging Dock (WoW Mobile Companion App).", lua(postsAddon, postsMost), "At.lua")
 	for i := 1; i <= postsFresh && err == nil; i++ {
 		n := postsNew + strconv.Itoa(i)
-		err = writeAddon(addons, n, fmt.Sprintf("Blue Posts, the newest %d", i), "What came in while you play, so it shows up without a /reload.", lua(n, postsFew), "At.lua")
+		err = writeAddon(addons, n, fmt.Sprintf("Blue Posts live feed %d", i), "Brings new posts while you play, without a /reload. The game reads each of these only once, so there are some. They take nothing until they are read.", lua(n, postsFew), "At.lua")
 	}
 	was := p.badDisk
 	p.badDisk, p.dirty, p.wrote = "", false, time.Now()
