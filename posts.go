@@ -34,9 +34,8 @@ const (
 	feedHome   = "https://wowforeverinfo.com/blue-tracker/rss.xml"
 	forever    = "/c/wow-forever/346/l/latest.json"
 	postsAddon = "WoWMobile_BluePostsData"
-	postsNew   = "WoWMobile_BluePostsNew" // 1 to postsFresh. The game reads each only once, so there are some: that many times news comes in without a /reload
-	postsFresh = 20
-	postsFew   = 6 // the newest ones, in each of those
+	postsNew   = "WoWMobile_BluePostsNew" // with a number: up to 0.30 there were 20 of these, for news without a /reload. They filled the game's list of addons, so they go
+	postsOnce  = 20
 	postsApp   = "WoWMobile_BluePosts"
 	postsMost  = 60
 	postsEvery = time.Minute
@@ -546,13 +545,7 @@ func (p *posts) step() time.Duration {
 		p.export(addons)
 	}
 	if err == nil && p.badDisk == "" { // nothing new is worth knowing too: when it looked goes into a small file of its own
-		for i := 0; i <= postsFresh; i++ {
-			name := postsAddon
-			if i > 0 {
-				name = postsNew + strconv.Itoa(i)
-			}
-			writeFile(filepath.Join(addons, name, "At.lua"), []byte(fmt.Sprintf("%s_At = %d\n", name, now())))
-		}
+		writeFile(filepath.Join(addons, postsAddon, "At.lua"), []byte(fmt.Sprintf("%s_At = %d\n", postsAddon, now())))
 	}
 	return wait
 }
@@ -621,9 +614,8 @@ func (p *posts) export(addons string) {
 		return []byte(b.String())
 	}
 	err := writeAddon(addons, postsAddon, "Blue Posts data", "What Blizzard wrote on its forum, brought by the Charging Dock (WoW Mobile Companion App).", lua(postsAddon, postsMost), "At.lua")
-	for i := 1; i <= postsFresh && err == nil; i++ {
-		n := postsNew + strconv.Itoa(i)
-		err = writeAddon(addons, n, fmt.Sprintf("Blue Posts live feed %d", i), "Brings new posts while you play, without a /reload. The game reads each of these only once, so there are some. They take nothing until they are read.", lua(n, postsFew), "At.lua")
+	for i := 1; i <= postsOnce && err == nil; i++ {
+		dropAddon(filepath.Join(addons, postsNew+strconv.Itoa(i)))
 	}
 	was := p.badDisk
 	p.badDisk, p.dirty, p.wrote = "", false, time.Now()
@@ -635,6 +627,18 @@ func (p *posts) export(addons string) {
 		return
 	}
 	p.say("info", "Wrote the files for the game: %d posts.", len(keys))
+}
+
+// takes away an addon this dock wrote itself: only its own three files, and the folder only when nothing else is in it
+func dropAddon(dir string) {
+	name := filepath.Base(dir)
+	if b, err := os.ReadFile(filepath.Join(dir, name+".toc")); err != nil || !strings.Contains(string(b), "## Title: WoW Mobile: Blue Posts") {
+		return
+	}
+	for _, f := range []string{"Data.lua", "At.lua", name + ".toc"} {
+		os.Remove(filepath.Join(dir, f))
+	}
+	os.Remove(dir)
 }
 
 type postsView struct {

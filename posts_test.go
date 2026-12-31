@@ -176,20 +176,27 @@ func TestPosts(t *testing.T) {
 	if len(d) != 17+1+1+1 {
 		t.Error("too much or too little:", len(d))
 	}
-	for i := 1; i <= postsFresh; i++ {
-		if n := len(read(postsNew + strconv.Itoa(i))); n != postsFew {
-			t.Error("the files for while you play:", n)
-		}
+	// those of older versions go, and nothing that isn't ours
+	old, kept := filepath.Join(a.set.AddOns, postsNew+"1"), filepath.Join(a.set.AddOns, postsNew+"20")
+	for _, d := range []string{old, kept} {
+		os.MkdirAll(d, 0o755)
+		os.WriteFile(filepath.Join(d, filepath.Base(d)+".toc"), []byte("## Title: WoW Mobile: Blue Posts live feed\n"), 0o644)
+		os.WriteFile(filepath.Join(d, "Data.lua"), nil, 0o644)
 	}
-	if toc, _ := os.ReadFile(filepath.Join(a.set.AddOns, postsNew+"1", postsNew+"1.toc")); !strings.Contains(string(toc), "## LoadOnDemand: 1") || !strings.Contains(string(toc), "## Group: WoWMobile\n") || !strings.Contains(string(toc), `WoWMobile_BluePosts\icon`) {
-		t.Error(string(toc))
+	os.WriteFile(filepath.Join(kept, "mine.txt"), nil, 0o644)
+	p.export(a.set.AddOns)
+	if _, err := os.Stat(old); err == nil {
+		t.Error("an old one is still there")
+	}
+	if _, err := os.Stat(filepath.Join(kept, "mine.txt")); err != nil {
+		t.Error("it took a file that isn't ours")
 	}
 	// nothing new: few small questions
 	f.hits = nil
 	if p.step(); len(f.hits) != 1 {
 		t.Error("it asks too much:", f.hits)
 	}
-	if b, _ := os.ReadFile(filepath.Join(a.set.AddOns, postsNew+"20", "At.lua")); !strings.HasPrefix(string(b), postsNew+"20_At = 1") {
+	if b, _ := os.ReadFile(filepath.Join(a.set.AddOns, postsAddon, "At.lua")); !strings.HasPrefix(string(b), postsAddon+"_At = 1") {
 		t.Error("when it looked:", string(b))
 	}
 	p.knownAt, f.hits = time.Time{}, nil
