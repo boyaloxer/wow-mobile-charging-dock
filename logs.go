@@ -995,7 +995,7 @@ func (l *logs) export(addons string) {
 	}
 	l.say("info", "Wrote the files for the game: %s, %s of it new.", size(len(all)), size(len(fresh)))
 }
-func writeAddon(addons, name, title, about string, data []byte) error {
+func writeAddon(addons, name, title, about string, data []byte, also ...string) error { // also: other files of it that are read after Data.lua
 	if st, err := os.Stat(addons); err != nil || !st.IsDir() || !strings.EqualFold(filepath.Base(addons), "AddOns") {
 		return fmt.Errorf("there is no AddOns folder at %s", addons)
 	}
@@ -1008,6 +1008,9 @@ func writeAddon(addons, name, title, about string, data []byte) error {
 		of = postsApp
 	}
 	toc := "## Interface: 16001\n## Title: WoW Mobile: " + title + "\n## Notes: " + about + "\n## Version: " + version + "\n## IconTexture: Interface\\AddOns\\" + of + "\\icon\n## Group: " + of + "\n## LoadOnDemand: 1\n\nData.lua\n"
+	for _, x := range also {
+		toc += x + "\n"
+	}
 	if old, _ := os.ReadFile(filepath.Join(dir, name+".toc")); string(old) != toc {
 		if err := writeFile(filepath.Join(dir, name+".toc"), []byte(toc)); err != nil {
 			return err

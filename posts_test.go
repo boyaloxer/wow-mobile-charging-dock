@@ -177,7 +177,7 @@ func TestPosts(t *testing.T) {
 		t.Error("too much or too little:", len(d))
 	}
 	for i := 1; i <= postsFresh; i++ {
-		if n := len(read(postsNew + strconv.Itoa(i))); n != 12 {
+		if n := len(read(postsNew + strconv.Itoa(i))); n != postsFew {
 			t.Error("the files for while you play:", n)
 		}
 	}
@@ -186,8 +186,15 @@ func TestPosts(t *testing.T) {
 	}
 	// nothing new: few small questions
 	f.hits = nil
-	if p.step(); len(f.hits) != 2 {
+	if p.step(); len(f.hits) != 1 {
 		t.Error("it asks too much:", f.hits)
+	}
+	if b, _ := os.ReadFile(filepath.Join(a.set.AddOns, postsNew+"20", "At.lua")); !strings.HasPrefix(string(b), postsNew+"20_At = 1") {
+		t.Error("when it looked:", string(b))
+	}
+	p.knownAt, f.hits = time.Time{}, nil
+	if p.step(); len(f.hits) != 2 {
+		t.Error("what is known, every ten minutes:", f.hits)
 	}
 	// a new entry in the list, and a changed one
 	f.titles[10] = "Game Hotfixes - " + date(0)
@@ -198,6 +205,7 @@ func TestPosts(t *testing.T) {
 		t.Error("the new entry:", str(d["10:24"], "title"), str(d["10:23"], "title"))
 	}
 	f.topics[10][23].html = "<p>Fresh from the oven, with one more.</p>"
+	p.knownAt = time.Time{}
 	p.step()
 	if d = read(postsAddon); str(d["10:24"], "body", "1", "t") != "Fresh from the oven, with one more." {
 		t.Error("they changed it, and it wasn't seen")

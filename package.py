@@ -20,7 +20,7 @@ Logs: press Allow, then Add API key. It is a V2 client of your free Warcraft Log
    - Copy the client ID, the long code with dashes. The "V1" key in your profile is an older kind and doesn't work here.
 Start WoW again. From then on, /reload in the game brings in what is new.
 
-Blue Posts: nothing to set up. New posts from Blizzard's forum come in every 10 minutes.
+Blue Posts: nothing to set up. New posts from Blizzard's forum are looked for every minute.
 
 Custom Art: add pictures for behind your phone's screen, or a frame around it. Restart WoW to see new ones.
 

@@ -8,8 +8,8 @@ package main
 // no search, and never two questions at once.
 //
 // Three ways lead to a post, so that none is missed:
-//   the list of the Forever forums, every ten minutes: a topic Blizzard started or answered last
-//   topics that are known already: a hotfix list goes on in the same one
+//   the list of the Forever forums, every minute: a topic Blizzard started or answered last. One small question
+//   topics that are known already, every ten minutes: a hotfix list goes on in the same one, or a post is changed
 //   the feed of wowforeverinfo.com, every hour: answers deep inside somebody's topic, and Blizzard's news. Only its links and summaries.
 
 import (
@@ -35,10 +35,12 @@ const (
 	forever    = "/c/wow-forever/346/l/latest.json"
 	postsAddon = "WoWMobile_BluePostsData"
 	postsNew   = "WoWMobile_BluePostsNew" // 1 to postsFresh. The game reads each only once, so there are some: that many times news comes in without a /reload
-	postsFresh = 3
+	postsFresh = 20
+	postsFew   = 6 // the newest ones, in each of those
 	postsApp   = "WoWMobile_BluePosts"
 	postsMost  = 60
-	postsEvery = 10 * time.Minute
+	postsEvery = time.Minute
+	knownEvery = 10 * time.Minute
 )
 
 type post struct {
@@ -77,6 +79,7 @@ type posts struct {
 	why, doing string
 	badDisk    string
 	wrote      time.Time
+	knownAt    time.Time
 	dirty      bool
 	asked      int // for the tests
 }
@@ -506,9 +509,11 @@ func (p *posts) step() time.Duration {
 	p.doing = "Looking for new blue posts"
 	p.Unlock()
 	began, before := time.Now(), p.asked
-	err := p.known()
-	if err == nil {
-		err = p.list()
+	err := p.list()
+	if err == nil && time.Since(p.knownAt) >= knownEvery {
+		if err = p.known(); err == nil {
+			p.knownAt = time.Now()
+		}
 	}
 	if err == nil && feed {
 		err = p.fromFeed()
@@ -535,10 +540,19 @@ func (p *posts) step() time.Duration {
 		p.why, wait = err.Error(), 2*time.Minute
 		p.say("bad", "%s. Trying again in 2 minutes.", sentence(err.Error()))
 	case first && len(p.s.Posts) > 0:
-		p.say("info", "Got the newest %d in %s with %d questions. From now on it looks every 10 minutes.", len(p.s.Posts), took(time.Since(began)), p.asked-before)
+		p.say("info", "Got the newest %d in %s with %d questions. From now on it looks every minute.", len(p.s.Posts), took(time.Since(began)), p.asked-before)
 	}
 	if p.dirty || p.badDisk != "" || time.Since(p.wrote) > time.Hour {
 		p.export(addons)
+	}
+	if err == nil && p.badDisk == "" { // nothing new is worth knowing too: when it looked goes into a small file of its own
+		for i := 0; i <= postsFresh; i++ {
+			name := postsAddon
+			if i > 0 {
+				name = postsNew + strconv.Itoa(i)
+			}
+			writeFile(filepath.Join(addons, name, "At.lua"), []byte(fmt.Sprintf("%s_At = %d\n", name, now())))
+		}
 	}
 	return wait
 }
@@ -602,14 +616,14 @@ func (p *posts) export(addons string) {
 		}
 		var b strings.Builder
 		b.WriteString("-- What Blizzard wrote on its forum, https://us.forums.blizzard.com/en/wow. Some found with the feed of https://wowforeverinfo.com\n" + name + " = ")
-		luaValue(&b, obj{"v": 1.0, "at": float64(now()), "posts": l})
+		luaValue(&b, obj{"v": 1.0, "at": float64(now()), "every": postsEvery.Seconds(), "posts": l})
 		b.WriteByte('\n')
 		return []byte(b.String())
 	}
-	err := writeAddon(addons, postsAddon, "Blue Posts data", "What Blizzard wrote on its forum, brought by the Charging Dock (WoW Mobile Companion App).", lua(postsAddon, postsMost))
+	err := writeAddon(addons, postsAddon, "Blue Posts data", "What Blizzard wrote on its forum, brought by the Charging Dock (WoW Mobile Companion App).", lua(postsAddon, postsMost), "At.lua")
 	for i := 1; i <= postsFresh && err == nil; i++ {
 		n := postsNew + strconv.Itoa(i)
-		err = writeAddon(addons, n, fmt.Sprintf("Blue Posts, the newest %d", i), "What came in while you play, so it shows up without a /reload.", lua(n, 12))
+		err = writeAddon(addons, n, fmt.Sprintf("Blue Posts, the newest %d", i), "What came in while you play, so it shows up without a /reload.", lua(n, postsFew), "At.lua")
 	}
 	was := p.badDisk
 	p.badDisk, p.dirty, p.wrote = "", false, time.Now()
