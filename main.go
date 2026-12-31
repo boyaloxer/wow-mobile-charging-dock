@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "0.27"
+const version = "0.28"
 const home = "https://umbralmarket.com"
 const port = "47616"
 
@@ -762,7 +762,7 @@ func main() {
 	go a.art.check()
 	go a.update.run()
 	if len(os.Args) < 2 || os.Args[1] != "-quiet" { // (started with the computer: no window)
-		openBrowser("http://" + addr)
+		go openBrowser("http://" + addr)
 	}
 	log.Fatal(http.Serve(l, a.handler(addr, hex.EncodeToString(k), func() {
 		go func() { time.Sleep(200 * time.Millisecond); os.Exit(0) }()
