@@ -2,8 +2,21 @@
 
 ![Charging Dock: the window of the program](docs/charging-dock.jpg)
 
-A small program for Windows and Mac (macOS 13 or newer) that keeps the apps on your [WoW Mobile](https://github.com/boyaloxer/wow-mobile) phone charged.
-An addon can't go online or open your own files, so this does it and writes what an app needs into your AddOns folder.
+A small, free program that brings your [WoW Mobile](https://github.com/boyaloxer/wow-mobile) apps what an addon can't get by itself: auction prices, logs, blue
+posts and your own pictures. It runs beside the game and writes them into your AddOns folder.
+
+## Download
+
+**[Get it for Windows or Mac](https://github.com/boyaloxer/wow-mobile-charging-dock/releases/latest)**: pick the zip for your computer under **Assets**.
+
+1. Unzip it anywhere and open the program.
+2. Follow what it says for the apps you have.
+3. Leave it open while you play. The game sees new data after `/reload`, and new pictures after a restart.
+
+Windows and macOS warn the first time, because the program isn't signed by a known publisher. On Windows press **More info**, then **Run anyway**. On a Mac
+(macOS 13 or newer) allow it under System Settings > Privacy & Security. Tried on a Mac with Market; Logs, Blue Posts and Custom Art not yet.
+
+## What each app gets
 
 | App | What it brings |
 |---|---|
@@ -12,17 +25,18 @@ An addon can't go online or open your own files, so this does it and writes what
 | **[Blue Posts](https://github.com/boyaloxer/wow-mobile-blue-posts)** | What Blizzard writes about WoW Forever, from [its forum](https://us.forums.blizzard.com/en/wow), looked at every minute. The feed of [WoW Forever Info](https://wowforeverinfo.com/blue-tracker/) helps to find replies. No key |
 | **[Custom Art](https://github.com/boyaloxer/wow-mobile-custom-art#adding-your-own)** | Your own pictures and fonts, turned into what the game can show, with glass in the colors of each picture. Nothing goes online |
 
-Leave it open while you play. The game sees new data after `/reload`, and new pictures after a restart.
+## Is it safe?
 
-**Download:** [latest release](https://github.com/boyaloxer/wow-mobile-charging-dock/releases/latest) — Windows and Mac zips, plus `checksums.txt` for updates. On a real Mac the dock and the prices for Market work; Logs, Blue Posts and Custom Art have not been tried there yet. On a Mac, allow it under System Settings > Privacy & Security the first time. You can still [build it](#building-it) from source.
-
-## Good to know
-
+- **You can check it.** All of its code is here, and `checksums.txt` beside the downloads lets you check that yours arrived intact.
+- **It doesn't touch the game.** It never reads the game's memory, presses keys or changes the game's own files.
 - **Your key is yours.** It stays on this computer, goes to Warcraft Logs only, and is never shown again. On Windows it has the protection Windows uses for
   its own passwords.
 - **Only you can open its page.** `http://127.0.0.1:47616` can't be reached from another computer.
 - **It writes only its own folders** in AddOns, all starting with `WoWMobile_`, and reads what your phone saved: starred items, what Logs asked for and
   where you play.
+
+## Good to know
+
 - **Something isn't working?** Each app has a `#log` page that says what happened, with a button to copy it. Your key is never in it.
 - Its settings are in `%AppData%\WoWMobileChargingDock`, on a Mac in `~/Library/Application Support/WoWMobileChargingDock`.
 
