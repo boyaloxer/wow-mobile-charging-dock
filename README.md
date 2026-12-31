@@ -1,5 +1,7 @@
 # Charging Dock (WoW Mobile Companion App)
 
+![Charging Dock: the window of the program](docs/charging-dock.jpg)
+
 A small program for Windows and Mac (macOS 13 or newer) that keeps the apps on your [WoW Mobile](https://github.com/boyaloxer/wow-mobile) phone charged.
 An addon can't go online or open your own files, so this does it and writes what an app needs into your AddOns folder.
 
