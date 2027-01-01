@@ -1,0 +1,44 @@
+# The Publish button: Actions > Publish > Run workflow. It releases this version of the dock if it isn't out yet,
+# and uploads the apps that publish/apps.json calls ready to CurseForge. Nothing runs by itself.
+name: Publish
+on: workflow_dispatch
+permissions:
+  contents: write
+concurrency: publish
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+      - id: new
+        name: Is this version out already?
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v=$(grep -oP 'const version = "\K[^"]+' main.go); echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" >/dev/null 2>&1; then echo "Charging Dock $v is out already."; else echo "yes=1" >> "$GITHUB_OUTPUT"; grep -q . publish/notes.md; fi
+      - if: steps.new.outputs.yes
+        uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - if: steps.new.outputs.yes
+        name: Test and build
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 >/dev/null
+          pip install --quiet --break-system-packages pillow
+          curl -fsSL -o /tmp/sign.tgz https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz
+          mkdir -p /tmp/sign && tar xzf /tmp/sign.tgz -C /tmp/sign --strip-components=1 && sudo install /tmp/sign/rcodesign /usr/local/bin/
+          go vet . && go test .
+          python3 package.py dist && test "$(wc -l < dist/checksums.txt)" = 2
+      - if: steps.new.outputs.yes
+        name: Release the dock
+        env: { GH_TOKEN: "${{ github.token }}", V: "${{ steps.new.outputs.version }}" }
+        run: gh release create "v$V" dist/Charging-Dock-$V-Windows.zip dist/Charging-Dock-$V-Mac.zip dist/checksums.txt --target "$GITHUB_SHA" --title "Charging Dock $V" --notes-file publish/notes.md --latest
+      - name: CurseForge
+        env: { CF_API_TOKEN: "${{ secrets.CF_API_TOKEN }}" }
+        run: python3 publish/curseforge.py
+      - name: Remember what is on CurseForge
+        if: always()
+        run: |
+          git diff --quiet publish/apps.json && exit 0
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "On CurseForge: what was uploaded" publish/apps.json && git pull -q --rebase && git push -q
