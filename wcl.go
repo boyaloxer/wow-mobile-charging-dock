@@ -26,6 +26,8 @@ type wcl struct {
 	base, id, secret, token string
 	client                  *http.Client
 	limit, spent            float64 // points in this hour
+	scores, scored          float64 // and those of them that scores and rankings may cost: their own, smaller limit
+	lacking                 string  // what Warcraft Logs said about a part of the last answer it left out
 	reset                   time.Time
 }
 
@@ -116,7 +118,7 @@ func (w *wcl) ask(query string, vars map[string]any) (map[string]any, error) {
 			return nil, err
 		}
 	}
-	body, _ := json.Marshal(map[string]any{"query": strings.TrimSuffix(strings.TrimSpace(query), "}") + " rateLimitData { limitPerHour pointsSpentThisHour pointsResetIn } }", "variables": vars})
+	body, _ := json.Marshal(map[string]any{"query": strings.TrimSuffix(strings.TrimSpace(query), "}") + " rateLimitData { limitPerHour pointsSpentThisHour pointsResetIn databaseLimitPerHour databasePointsSpentThisHour } }", "variables": vars})
 	try := func() ([]byte, error) {
 		req, err := http.NewRequest("POST", w.base+"/api/v2/client", bytes.NewReader(body))
 		if err != nil {
@@ -148,7 +150,12 @@ func (w *wcl) ask(query string, vars map[string]any) (map[string]any, error) {
 		return nil, errors.New("Warcraft Logs' answer couldn't be read")
 	}
 	if l := dig(out.Data, "rateLimitData"); l != nil {
+		w.scores, w.scored = num(l, "databaseLimitPerHour"), num(l, "databasePointsSpentThisHour")
 		w.limit, w.spent, w.reset = num(l, "limitPerHour"), num(l, "pointsSpentThisHour"), time.Now().Add(time.Duration(num(l, "pointsResetIn"))*time.Second)
+	}
+	w.lacking = ""
+	if len(out.Errors) > 0 {
+		w.lacking = w.clean(out.Errors[0].Message)
 	}
 	some := false
 	for k, v := range out.Data {
@@ -169,8 +176,35 @@ func (w *wcl) used() float64 {
 	}
 	return w.spent / w.limit
 }
+
+// the same of the points for scores
+func (w *wcl) scoresUsed() float64 {
+	w.Lock()
+	defer w.Unlock()
+	if w.scores <= 0 || time.Now().After(w.reset) {
+		return 0
+	}
+	return w.scored / w.scores
+}
+
+// why a part of the last answer is missing, or nothing
+func (w *wcl) missing() string {
+	w.Lock()
+	defer w.Unlock()
+	return w.lacking
+}
+func (w *wcl) starts() time.Time { // when the next hour's points are there
+	w.Lock()
+	defer w.Unlock()
+	return w.reset
+}
 func (w *wcl) points() float64 {
 	w.Lock()
 	defer w.Unlock()
 	return w.spent
+}
+func (w *wcl) scorePoints() float64 {
+	w.Lock()
+	defer w.Unlock()
+	return w.scored
 }

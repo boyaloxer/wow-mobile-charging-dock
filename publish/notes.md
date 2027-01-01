@@ -1,7 +1,8 @@
-**New since 0.31**
+**New since 0.32**
 
-- **Guild rankings match the site.** Every member now has Warcraft Logs' own score, from every log they are in and not only the guild's newest ones. Averages and the order are the site's. It goes with Logs 0.19.
-- **The version is on the main window,** at the bottom right.
+- **Players who never came.** Warcraft Logs has a second, much smaller hourly limit, only for scores. When it was used up, the dock took a player for somebody without kills. Now it waits for the next hour and gets them by itself. It goes with Logs 0.20, which says so on the phone.
+- **Much fewer points per player and guild.** A player's page comes first and their single parses after it, and nothing is read again without a new kill. Of a guild it asks only for the raids each member was in.
+- **New versions are found within three hours.**
 
 **Windows:** unzip it and open the program. If you have an older one, just open the new one: it closes the other.
 **Mac:** macOS 13 or newer. Allow it under System Settings > Privacy & Security the first time. Tried there with Market; the other apps not yet.

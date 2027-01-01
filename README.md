@@ -65,7 +65,7 @@ update. Neither program is signed by a known publisher, so Windows and macOS war
 **Umbral Market's terms.** One request per auction house an hour, whole houses and not single items, a User-Agent that names the tool, a credit wherever
 prices show, and the data isn't sold or published again: never ship a `Data.lua`.
 
-**Warcraft Logs.** Nothing before the player pressed Allow. With half of the hour's points used it gets nothing ahead of time, and it stops before they run out.
+**Warcraft Logs.** Nothing before the player pressed Allow. With half of the hour's points used it gets nothing ahead of time, and it stops before they run out. Scores have an hourly limit of their own, a smaller one: whoever asks comes first, a guild's scores next, and nobody is asked for again who hasn't raided since.
 
 **Blizzard's forum.** One question at a time with a second between them, only while somebody has the app, and never what its `robots.txt` keeps programs away from
 (tracker pages under `/g`, search, the feeds of topics). From WoW Forever Info only the feed, once an hour: its links and short summaries, with a credit.

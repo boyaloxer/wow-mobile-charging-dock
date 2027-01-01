@@ -22,13 +22,14 @@ import (
 const logsAddon, newAddon = "WoWMobile_LogsData", "WoWMobile_LogsNew"
 
 type kept struct {
-	At, Used int64             // when it was read; when somebody last wanted it
-	V        obj               `json:",omitempty"`
-	L        list              `json:",omitempty"`
-	Mod      int64             `json:",omitempty"` // when something was added to it
-	X        list              `json:",omitempty"` // of a report: who did how well in its kills. Not for the game: the guild's rankings are made of it
-	S        map[string]*score `json:",omitempty"` // of a guild: how Warcraft Logs scores its members. Not for the game either
-	Ab       obj               `json:",omitempty"` // the names and pictures of the abilities in it
+	At, Used int64              // when it was read; when somebody last wanted it
+	V        obj                `json:",omitempty"`
+	L        list               `json:",omitempty"`
+	Mod      int64              `json:",omitempty"` // when something was added to it
+	X        list               `json:",omitempty"` // of a report: who did how well in its kills. Not for the game: the guild's rankings are made of it
+	K        map[string]float64 `json:",omitempty"` // of a character: how many kills of a boss there were when its parses were read
+	S        map[string]*score  `json:",omitempty"` // of a guild: how Warcraft Logs scores its members. Not for the game either
+	Ab       obj                `json:",omitempty"` // the names and pictures of the abilities in it
 }
 type score struct { // a member's best on every boss, in any log and not only the guild's: { zone, boss, 1 for healing, spec, parse, amount }
 	At int64
@@ -45,6 +46,7 @@ type logsStore struct {
 	Rankings, Chars, Guilds, Reports, Fights, Logs map[string]*kept
 	Done                                           map[string]*answered
 	Me                                             string
+	Ver                                            int // what was put right in it
 }
 
 func (s *logsStore) shelves() map[string]map[string]*kept {
@@ -62,8 +64,9 @@ type logs struct {
 	a       *app
 	w       *wcl
 	s       *logsStore
-	plain   bool   // Warcraft Logs doesn't take a role with a question for scores
-	file    string // where the store is kept
+	dry     time.Time // until then no scores: this hour's points for them are used up
+	plain   bool      // Warcraft Logs doesn't take a role with a question for scores
+	file    string    // where the store is kept
 	keyFile string
 	key     string // "", "new", "ok", "bad"
 	why     string
@@ -100,6 +103,32 @@ func newLogs(a *app, base string) *logs {
 	}
 	if s.Done == nil {
 		s.Done = map[string]*answered{}
+	}
+	if s.Ver < 1 { // before 0.33 an answer without scores, because the hour's points were used up, was taken for somebody who has none
+		s.Ver = 1
+		for k, c := range s.Chars {
+			if z, _ := c.V["zones"].(obj); len(z) == 0 {
+				delete(s.Chars, k)
+				delete(s.Done, "character:"+k)
+			}
+		}
+		for k := range s.Done {
+			if strings.HasPrefix(k, "parses:") {
+				delete(s.Done, k)
+			}
+		}
+		for _, g := range s.Guilds {
+			for k, m := range g.S {
+				if m == nil || len(m.R) == 0 {
+					delete(g.S, k)
+				}
+			}
+		}
+		for k, x := range s.Rankings {
+			if strings.HasSuffix(k, ":dps") && len(x.L) == 0 {
+				delete(s.Rankings, k)
+			}
+		}
 	}
 	l.s = s
 	if b, err := os.ReadFile(l.keyFile); err == nil {
@@ -268,6 +297,50 @@ func (l *logs) waiting() (n int) {
 	return n
 }
 
+// Scores, parses and rankings have points of their own, far fewer than the rest (250 of an hour's 1000 without a subscription). When those are used up Warcraft Logs
+// still answers, and leaves the scores out. That doesn't mean there are none.
+var errDry = errors.New("This hour's scores from Warcraft Logs are used up")
+var errNoKills = errors.New("Warcraft Logs shows no ranked kills")
+var costly = map[string]bool{"character": true, "parses": true, "player": true, "guild": true, "rankings": true}
+var ofPoints = regexp.MustCompile(`(?i)\bpoints?\b|rate.?limit|\bquota\b`)
+
+func (l *logs) isDry() bool { return time.Now().Before(l.dry) }
+func (l *logs) runDry() {
+	l.dry = time.Now().Add(15 * time.Minute)
+	if at := l.w.starts(); at.After(time.Now()) {
+		l.dry = at.Add(5 * time.Second)
+	}
+	why := ""
+	if m := l.w.missing(); m != "" {
+		why = " (" + m + ")"
+	}
+	l.say("warn", "%s. Going on with them at %s.%s", errDry, clock(l.dry), why)
+	l.dirty = true
+}
+
+// Are parts of an answer missing that we asked for? errDry when it is for want of points, else what Warcraft Logs said about it.
+func (l *logs) lack(parts any, asked []string) error {
+	gone, why := 0, l.w.missing()
+	for _, k := range asked {
+		v := dig(parts, k)
+		if e := str(v, "error"); e != "" {
+			gone, why = gone+1, e
+		} else if v == nil {
+			gone++
+		}
+	}
+	if gone == 0 {
+		return nil
+	}
+	if l.w.scoresUsed() >= .9 || ofPoints.MatchString(why) {
+		return errDry
+	}
+	if gone == len(asked) && why != "" {
+		return errors.New("Warcraft Logs said: " + why)
+	}
+	return nil
+}
+
 // ---- what to do next
 type job struct {
 	name string
@@ -283,11 +356,14 @@ func (l *logs) next() *job {
 		return &job{name: "Getting the raids", do: l.getZones}
 	}
 	for i := range l.wishes {
-		if w := l.wishes[i]; l.open(w) {
+		if w := l.wishes[i]; l.open(w) && !(costly[w.kind] && l.isDry()) {
 			return &job{name: "Getting " + or(w.label, w.key).(string), do: func() error { return l.grant(w) }, wish: &w}
 		}
 	}
-	used := l.w.used()
+	if l.isDry() { // (what goes on by itself is made of scores)
+		return nil
+	}
+	used := max(l.w.used(), l.w.scoresUsed()) // (some are left for who asks)
 	if l.me.name != "" && used < .8 {
 		k := l.s.Chars[l.s.Me]
 		if l.s.Me == "" || old(k, time.Hour) || low(str(k.V, "name")) != low(l.me.name) || str(k.V, "region") != l.me.region || slug(str(k.V, "server")) != l.me.server {
@@ -296,6 +372,8 @@ func (l *logs) next() *job {
 			}
 		} else if g := num(k.V, "gid"); g > 0 && old(l.s.Guilds[id(g)], time.Hour) && l.tries["g"+id(g)] < 3 {
 			return &job{name: "Getting the guild " + str(k.V, "g"), do: func() error { l.tries["g"+id(g)]++; return l.getGuild("id: "+id(g), 0) }}
+		} else if j := l.singles(l.s.Me); j != nil {
+			return j
 		}
 	}
 	if used < .65 {
@@ -303,18 +381,27 @@ func (l *logs) next() *job {
 			return j
 		}
 	}
+	if used < .6 {
+		for k, c := range l.s.Chars { // who was looked at: every parse of theirs
+			if k != l.s.Me && time.Since(time.Unix(c.Used, 0)) < 24*time.Hour {
+				if j := l.singles(k); j != nil {
+					return j
+				}
+			}
+		}
+	}
 	if used < .5 {
 		if j := l.ahead(false); j != nil {
 			return j
 		}
 	}
-	if used < .7 {
+	if used < .6 {
 		zones := append(list{}, l.s.Zones...) // the raid with the most bosses first
 		sort.SliceStable(zones, func(i, j int) bool { return len(arr(zones[i], "bosses")) > len(arr(zones[j], "bosses")) })
 		for _, z := range zones {
 			for _, b := range arr(z, "bosses") {
 				boss := id(b.(list)[0].(float64))
-				if old(l.s.Rankings[boss+":dps"], 12*time.Hour) && l.tries["r"+boss] < 3 {
+				if old(l.s.Rankings[boss+":dps"], 24*time.Hour) && l.tries["r"+boss] < 3 {
 					return &job{name: "Getting the rankings of " + b.(list)[1].(string), do: func() error { l.tries["r"+boss]++; return l.getRankings(boss) }}
 				}
 			}
@@ -404,79 +491,124 @@ func (l *logs) rankReports(guild string, codes []string) error {
 	if err != nil {
 		return err
 	}
+	var short error
 	for i, c := range codes {
 		if rep := l.s.Reports[c]; rep != nil {
+			if x := dig(d, "reportData", fmt.Sprint("r", i)); x != nil && l.lack(x, []string{"dps", "hps"}) == errDry {
+				l.tries["x"+c]--
+				short = errDry
+				continue
+			}
 			if rep.X = parsesIn(dig(d, "reportData", fmt.Sprint("r", i))); len(rep.X) == 0 { // nothing ranked in it (yet): another log of the same raid may have it
 				l.tries["x"+c] = 2
 			}
 		}
 	}
 	l.rankGuild(guild)
-	return nil
+	return short
 }
 
-// How Warcraft Logs scores the members: what its own page of a guild shows. Who is in the guild's logs comes first.
-func (l *logs) unscored(guild string, than time.Duration) (names []string) {
+// What the members did in the guild's logs: by name and raid, { damage, healing }. And when each was last in one.
+func (l *logs) raidsOf(guild string) (did map[string]map[string][2]bool, last map[string]float64) {
+	zone := map[string]string{}
+	for _, z := range l.s.Zones {
+		for _, b := range arr(z, "bosses") {
+			zone[id(b.(list)[0].(float64))] = id(num(z, "id"))
+		}
+	}
+	did, last = map[string]map[string][2]bool{}, map[string]float64{}
+	for _, c := range arr(l.s.Guilds[guild].V, "reports") {
+		rep := l.s.Reports[c.(string)]
+		if rep == nil {
+			continue
+		}
+		for _, e := range rep.X {
+			x := e.(list)
+			n, z := low(x[3].(string)), zone[id(x[0].(float64))]
+			if z == "" {
+				continue
+			}
+			if did[n] == nil {
+				did[n] = map[string][2]bool{}
+			}
+			w := did[n][z]
+			w[int(x[2].(float64))] = true
+			did[n][z], last[n] = w, max(last[n], num(rep.V, "t"))
+		}
+	}
+	return did, last
+}
+
+// How Warcraft Logs scores the members: what its own page of a guild shows. Who raids and has no score yet comes first. Scores hardly change without
+// a raid, and each has its price: who hasn't raided since the last look waits for days, and who is in none of the guild's logs for a week.
+func (l *logs) unscored(guild string, than time.Duration) []string {
 	g := l.s.Guilds[guild]
 	if g == nil {
 		return nil
 	}
-	raids, seen := map[string]bool{}, map[string]bool{}
-	for _, c := range arr(g.V, "reports") {
-		if rep := l.s.Reports[c.(string)]; rep != nil {
-			for _, e := range rep.X {
-				raids[low(e.(list)[3].(string))] = true
-			}
+	did, last := l.raidsOf(guild)
+	var todo [3][]string
+	seen := map[string]bool{}
+	for _, m := range arr(g.V, "members") {
+		n := m.(list)[0].(string)
+		k := low(n)
+		if seen[k] {
+			continue
 		}
-	}
-	for _, first := range []bool{true, false} {
-		for _, m := range arr(g.V, "members") {
-			n := m.(list)[0].(string)
-			if raids[low(n)] != first || seen[low(n)] {
-				continue
-			}
-			seen[low(n)] = true
+		seen[k] = true
+		s, raids := g.S[k], did[k] != nil
+		switch {
+		case s == nil && raids:
+			todo[0] = append(todo[0], n)
+		case s == nil:
+			todo[2] = append(todo[2], n)
+		default:
 			wait := than
-			if s := g.S[low(n)]; s != nil {
-				if len(s.R) == 0 && !first { // nobody who raids
-					wait = max(than, 3*24*time.Hour)
-				}
-				if time.Since(time.Unix(s.At, 0)) < wait {
-					continue
-				}
+			if !raids {
+				wait = max(than, 7*24*time.Hour)
+			} else if float64(s.At) > last[k]+2*86400 { // (by then the raid's logs are in, and ranked)
+				wait = max(than, 3*24*time.Hour)
 			}
-			names = append(names, n)
+			if time.Since(time.Unix(s.At, 0)) >= wait {
+				todo[1] = append(todo[1], n)
+			}
 		}
 	}
-	return names
+	return append(append(todo[0], todo[1]...), todo[2]...)
 }
-
-var healers = map[string]bool{"Priest": true, "Paladin": true, "Shaman": true, "Druid": true}
 
 const atOnce = 8 // members in one question
 
 func (l *logs) scoreMembers(guild string, names []string) error {
 	g := l.s.Guilds[guild]
 	names = names[:min(len(names), atOnce)]
-	class := map[string]string{}
-	for _, m := range arr(g.V, "members") {
-		c, _ := m.(list)[1].(string)
-		class[low(m.(list)[0].(string))] = c
-	}
+	did, _ := l.raidsOf(guild)
+	asked := make([][]string, len(names))
 	server, region := slug(str(g.V, "server")), str(g.V, "region")
 	ask := func(roles bool) (any, error) {
 		q := "query { characterData {"
 		for i, n := range names {
 			q += fmt.Sprintf(" c%d: character(name: %s, serverSlug: %s, serverRegion: %s) { name", i, quoted(n), quoted(server), quoted(region))
+			asked[i] = nil
 			for _, z := range l.s.Zones {
 				zone := id(num(z, "id"))
-				if !roles { // whatever their spec is ranked by
-					q += " a" + zone + ": zoneRankings(zoneID: " + zone + ")"
+				add := func(as, more string) {
+					asked[i] = append(asked[i], as+zone)
+					q += " " + as + zone + ": zoneRankings(zoneID: " + zone + more + ")"
+				}
+				raids := did[low(n)]
+				w := raids[zone]
+				if !roles || raids == nil { // whatever their spec is ranked by
+					if raids == nil || w[0] || w[1] {
+						add("a", "")
+					}
 					continue
 				}
-				q += " d" + zone + ": zoneRankings(zoneID: " + zone + ", metric: dps, role: DPS)"
-				if healers[class[low(n)]] {
-					q += " h" + zone + ": zoneRankings(zoneID: " + zone + ", metric: hps, role: Healer)"
+				if w[0] {
+					add("d", ", metric: dps, role: DPS")
+				}
+				if w[1] {
+					add("h", ", metric: hps, role: Healer")
 				}
 			}
 			q += " }"
@@ -486,7 +618,7 @@ func (l *logs) scoreMembers(guild string, names []string) error {
 	}
 	d, err := ask(!l.plain)
 	var wait *blocked
-	if !l.plain && (err != nil && err != errKey && !errors.As(err, &wait) && strings.HasPrefix(err.Error(), "Warcraft Logs said") || err == nil && refused(d)) {
+	if !l.plain && (err != nil && err != errKey && err != errDry && !errors.As(err, &wait) && strings.HasPrefix(err.Error(), "Warcraft Logs said") || err == nil && l.w.scoresUsed() < .9 && refused(d)) {
 		l.plain = true
 		d, err = ask(false)
 	}
@@ -499,11 +631,17 @@ func (l *logs) scoreMembers(guild string, names []string) error {
 	if g.S == nil {
 		g.S = map[string]*score{}
 	}
+	var short error
 	for i, n := range names {
-		g.S[low(n)] = &score{At: now(), R: scoresOf(dig(d, fmt.Sprint("c", i)), l.s.Zones)}
+		c := dig(d, fmt.Sprint("c", i))
+		if c != nil && l.lack(c, asked[i]) == errDry { // left out: nobody knows yet
+			short = errDry
+			continue
+		}
+		g.S[low(n)] = &score{At: now(), R: scoresOf(c, l.s.Zones)}
 	}
 	l.rankGuild(guild)
-	return nil
+	return short
 }
 func quoted(s string) string { b, _ := json.Marshal(s); return string(b) }
 
@@ -516,8 +654,15 @@ func (l *logs) wholeGuild(g float64) error {
 		delete(l.tries, "x"+c.(string))
 	}
 	defer func() { // and how its members are scored. What an hour's points don't allow follows later
-		for names := l.unscored(id(g), 10*time.Minute); len(names) > 0 && l.w.used() < .85; names = l.unscored(id(g), 10*time.Minute) {
+		if l.isDry() {
+			return
+		}
+		for names := l.unscored(id(g), 10*time.Minute); len(names) > 0 && max(l.w.used(), l.w.scoresUsed()) < .85; names = l.unscored(id(g), 10*time.Minute) {
 			if err := l.scoreMembers(id(g), names); err != nil {
+				if err == errDry {
+					l.runDry()
+					return
+				}
 				l.say("warn", "The scores of %s's members will follow: %s.", str(l.s.Guilds[id(g)].V, "name"), err)
 				return
 			}
@@ -529,6 +674,10 @@ func (l *logs) wholeGuild(g float64) error {
 			break
 		}
 		if err := l.rankReports(id(g), todo); err != nil {
+			if err == errDry {
+				l.runDry()
+				break
+			}
 			l.say("warn", "The rankings of %s will follow: %s.", str(l.s.Guilds[id(g)].V, "name"), err)
 			break
 		}
@@ -609,14 +758,29 @@ func (l *logs) grant(w wish) error {
 			return nothing
 		}
 		return l.getRankings(part[0])
-	case "character", "parses":
+	case "character", "parses": // parses: with the boss behind it
 		name, rest, ok := strings.Cut(part[0], "@")
 		i := strings.LastIndex(rest, "-")
 		if !ok || i < 0 {
 			return nothing
 		}
-		_, err := l.getChar(name, slug(rest[:i]), rest[i+1:], true)
-		return err
+		key := low(part[0])
+		if c := l.s.Chars[key]; w.kind != "parses" || len(part) < 2 || old(c, 10*time.Minute) {
+			var err error
+			if key, err = l.getChar(name, slug(rest[:i]), rest[i+1:], true); err != nil {
+				return err
+			}
+		}
+		if z, _ := l.s.Chars[key].V["zones"].(obj); len(z) == 0 {
+			return errNoKills
+		}
+		if w.kind == "parses" && len(part) > 1 {
+			if _, err := strconv.Atoi(part[1]); err != nil {
+				return nothing
+			}
+			return l.getParses(key, part[1:2])
+		}
+		return nil
 	case "player":
 		return l.findPlayer(w.key)
 	case "guild":
@@ -649,6 +813,9 @@ func (l *logs) ask(q string, vars map[string]any) (map[string]any, error) {
 	d, err := w.ask(q, vars)
 	time.Sleep(l.pause)
 	l.Lock()
+	if err != nil && strings.HasPrefix(err.Error(), "Warcraft Logs said") && (ofPoints.MatchString(err.Error()) || w.scoresUsed() >= .9) {
+		err = errDry
+	}
 	return d, err
 }
 
@@ -677,6 +844,9 @@ func (l *logs) getRankings(boss string) error {
 	e := dig(d, "worldData", "encounter")
 	if e == nil {
 		return nothing
+	}
+	if err := l.lack(e, []string{"dps", "hps", "speed"}); err != nil {
+		return err
 	}
 	for _, m := range []string{"dps", "hps", "speed"} {
 		most := 50
@@ -716,34 +886,95 @@ func (l *logs) getChar(name, server, region string, wanted bool) (string, error)
 	if c == nil {
 		return "", nothing
 	}
+	asked := []string{}
+	for _, z := range l.s.Zones {
+		asked = append(asked, "z"+id(num(z, "id")))
+	}
+	if err := l.lack(c, asked); err != nil {
+		return "", err
+	}
 	key, v := characterOf(c, l.s.Zones, l.s.Classes)
-	more = ""
-	for _, z := range v["zones"].(obj) {
-		for b := range dig(z, "bosses").(obj) {
-			more += " b" + b + ": encounterRankings(encounterID: " + b + ")"
-		}
-	}
-	if more != "" { // every parse on every boss they killed
-		d, err = l.ask(q+more+` } } }`, who)
-		if err != nil {
-			return "", err
-		}
-		ch, _ := dig(d, "characterData", "character").(obj)
-		for b, e := range ch {
-			if p := parsesOf(e); len(p) > 0 {
-				v["bosses"].(obj)[b[1:]] = p
-			}
-		}
-	}
 	k := &kept{At: now(), V: v}
 	if was := l.s.Chars[key]; was != nil {
-		k.Used = was.Used
+		k.Used, k.K = was.Used, was.K
+		if b, ok := was.V["bosses"].(obj); ok {
+			v["bosses"] = b
+		}
 	}
 	if wanted {
 		k.Used = now()
 	}
 	l.s.Chars[key] = k
 	return key, nil
+}
+
+// Every parse of somebody on some bosses. Each boss has its price, like a whole raid's scores: they are read after the page is there, and again only after another kill.
+func (l *logs) getParses(key string, bosses []string) error {
+	c := l.s.Chars[key]
+	q, asked := "", []string{}
+	for _, b := range bosses {
+		q += " b" + b + ": encounterRankings(encounterID: " + b + ")"
+		asked = append(asked, "b"+b)
+	}
+	d, err := l.ask(`query($n: String, $s: String, $r: String) { characterData { character(name: $n, serverSlug: $s, serverRegion: $r) {`+q+` } } }`, map[string]any{"n": c.V["name"], "s": slug(str(c.V, "server")), "r": c.V["region"]})
+	if err != nil {
+		return err
+	}
+	if c = l.s.Chars[key]; c == nil { // (gone while the question was on its way)
+		return nil
+	}
+	ch := dig(d, "characterData", "character")
+	if c.K == nil {
+		c.K = map[string]float64{}
+	}
+	all, _ := c.V["bosses"].(obj)
+	if all == nil {
+		all = obj{}
+	}
+	c.V["bosses"], c.Mod = all, now()
+	kills, short := killsOf(c), l.lack(ch, asked)
+	for _, b := range bosses {
+		e := dig(ch, "b"+b)
+		if short != nil && (e == nil || str(e, "error") != "") {
+			continue
+		}
+		c.K[b] = kills[b]
+		if p := parsesOf(e); len(p) > 0 {
+			all[b] = p
+		}
+	}
+	return short
+}
+func killsOf(c *kept) map[string]float64 {
+	out := map[string]float64{}
+	zones, _ := c.V["zones"].(obj)
+	for _, z := range zones {
+		bosses, _ := dig(z, "bosses").(obj)
+		for b, e := range bosses {
+			out[b] = num(e, "kills")
+		}
+	}
+	return out
+}
+
+// the bosses somebody's parses aren't known of yet, or not since their last kill
+func (l *logs) singles(key string) *job {
+	c := l.s.Chars[key]
+	if c == nil || l.tries["b"+key] >= 6 {
+		return nil
+	}
+	var todo []string
+	for b, n := range killsOf(c) {
+		if was, ok := c.K[b]; !ok || was != n {
+			todo = append(todo, b)
+		}
+	}
+	if len(todo) == 0 {
+		return nil
+	}
+	sort.Strings(todo)
+	todo = todo[:min(len(todo), 6)]
+	return &job{name: "Getting the parses of " + str(c.V, "name"), do: func() error { l.tries["b"+key]++; return l.getParses(key, todo) }}
 }
 
 var servers = [][2]string{{"pvp", "us"}, {"normal", "us"}, {"roleplay", "us"}, {"roleplay-pvp", "us"}, {"pvp", "eu"}, {"normal", "eu"}, {"roleplay", "eu"}, {"roleplay-pvp", "eu"}}
@@ -944,14 +1175,17 @@ func (l *logs) step() (more bool) {
 		l.say("warn", "This hour's limit of your key is used up. Going on at %s.", clock(l.until))
 		return false
 	}
+	if !l.isDry() && l.w.scoresUsed() > .97 {
+		l.runDry()
+	}
 	j := l.next()
 	if j == nil {
 		if l.dirty {
 			l.export(addons)
 		}
-		if !l.idle {
+		if !l.idle && !l.isDry() {
 			l.idle = true
-			l.say("info", "Everything is up to date. Your own page is looked at every hour, the rankings twice a day.")
+			l.say("info", "Everything is up to date. Your own page is looked at every hour, the rankings once a day.")
 		}
 		return false
 	}
@@ -961,7 +1195,7 @@ func (l *logs) step() (more bool) {
 		l.say("info", "Half of this hour's limit is used. From here on only what you ask for, and what is out of date.")
 	}
 	l.doing = j.name
-	began, spent := time.Now(), l.w.points()
+	began, spent, scored := time.Now(), l.w.points(), l.w.scorePoints()
 	err := j.do()
 	what, cost := strings.TrimPrefix(j.name, "Getting "), l.w.points()-spent
 	l.doing, l.dirty = "", true
@@ -970,7 +1204,11 @@ func (l *logs) step() (more bool) {
 	case err == nil:
 		l.key, l.why = "ok", ""
 		if cost > 0 { // (less than before: a new hour began)
-			l.say("ok", "Got %s (%s, %.0f points).", what, took(time.Since(began)), max(1, cost))
+			of := ""
+			if n := l.w.scorePoints() - scored; n > 0 {
+				of = fmt.Sprintf(", %.0f of them for scores", n)
+			}
+			l.say("ok", "Got %s (%s, %.0f points%s).", what, took(time.Since(began)), max(1, cost), of)
 		} else {
 			l.say("ok", "Got %s (%s).", what, took(time.Since(began)))
 		}
@@ -982,7 +1220,10 @@ func (l *logs) step() (more bool) {
 		l.why, l.until = b.why, time.Now().Add(b.wait)
 		l.say("warn", "%s. Trying again at %s.", b.why, clock(l.until))
 		return false
-	case err == nothing:
+	case err == errDry:
+		l.key, l.why = "ok", ""
+		l.runDry()
+	case err == nothing || err == errNoKills:
 		if j.wish == nil {
 			l.say("warn", "%s: nothing public on Warcraft Logs.", what)
 		}
@@ -994,9 +1235,11 @@ func (l *logs) step() (more bool) {
 		k := j.wish.kind + ":" + j.wish.key
 		l.tries[k]++
 		switch {
+		case err == errDry: // it stays on the list
+			delete(l.tries, k)
 		case err == nil:
 			l.s.Done[k] = &answered{At: max(now(), j.wish.at)}
-		case err == nothing || l.tries[k] >= 3:
+		case err == nothing || err == errNoKills || l.tries[k] >= 3:
 			l.s.Done[k] = &answered{At: max(now(), j.wish.at), None: err.Error()}
 			l.say("warn", "%s: %s.", what, strings.TrimSuffix(strings.ToLower(err.Error()[:1])+err.Error()[1:], "."))
 		}
@@ -1052,6 +1295,9 @@ func trim(m map[string]*kept, most int, keep string) {
 // all of it, or only what came in since a moment
 func (l *logs) lua(name string, since int64) []byte {
 	d := obj{"v": 3.0, "at": float64(now()), "zones": l.s.Zones, "me": or(l.s.Me), "abilities": obj{}, "done": obj{}, "times": obj{}}
+	if l.isDry() { // the phone tells when more comes
+		d["dry"] = float64(l.dry.Unix())
+	}
 	for shelf, m := range l.s.shelves() {
 		o := obj{}
 		for k, e := range m {
@@ -1143,7 +1389,8 @@ type logsView struct {
 	On, Off, Busy                               bool
 	Key, Why, Doing, Me, WriteErr               string
 	Waiting, Players, Guilds, Fights, Timelines int
-	Until, Wrote                                int64
+	Until, Wrote, Dry                           int64
+	Scores                                      bool // Used and Limit are those of the scores
 	Used, Limit                                 float64
 	Log                                         []note
 	Addon                                       bool
@@ -1156,8 +1403,14 @@ func (l *logs) view(addons string, on, off bool) logsView {
 	if time.Now().Before(l.until) {
 		v.Until = l.until.Unix()
 	}
+	if l.isDry() {
+		v.Dry = l.dry.Unix()
+	}
 	if l.w.Mutex.TryLock() { // not while a question is on its way
 		v.Used, v.Limit = l.w.spent, l.w.limit
+		if s := l.w.scores; s > 0 && l.w.scored/s > v.Used/max(1, v.Limit) { // the one that runs out first
+			v.Used, v.Limit, v.Scores = l.w.scored, s, true
+		}
 		l.w.Mutex.Unlock()
 	}
 	if st, err := os.Stat(filepath.Join(addons, logsAddon, "Data.lua")); err == nil {

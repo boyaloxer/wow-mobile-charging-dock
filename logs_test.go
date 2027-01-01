@@ -21,11 +21,13 @@ import (
 // Warcraft Logs, pretended: two players, a guild and a fight, all invented. With WCL_SAMPLE (a folder of the sampler's answers) it is the real shape.
 type fakeWcl struct {
 	*httptest.Server
-	asked []string
-	spent float64
-	fail  int
-	bad   string
-	old   bool // doesn't know a role
+	asked  []string
+	spent  float64
+	fail   int
+	bad    string
+	old    bool // doesn't know a role
+	dry    bool
+	scores float64
 }
 
 func sample(name string, path ...string) any {
@@ -117,7 +119,7 @@ func newFakeWcl(t *testing.T) *fakeWcl {
 		if strings.Count(q, "{") != strings.Count(q, "}") {
 			t.Error("braces don't match:", q)
 		}
-		out := map[string]any{"rateLimitData": map[string]any{"limitPerHour": 1000, "pointsSpentThisHour": f.spent, "pointsResetIn": 1800}}
+		out := map[string]any{"rateLimitData": map[string]any{"limitPerHour": 1000, "pointsSpentThisHour": f.spent, "pointsResetIn": 1800, "databaseLimitPerHour": 250, "databasePointsSpentThisHour": f.scores}}
 		more := map[string]any{}
 		for _, m := range alias.FindAllStringSubmatch(q, -1) {
 			switch m[3] {
@@ -224,6 +226,23 @@ func newFakeWcl(t *testing.T) *fakeWcl {
 		}
 		if f.bad != "" {
 			fmt.Fprintf(w, `{"data":null,"errors":[{"message":%q}]}`, f.bad)
+			return
+		}
+		if f.dry && (strings.Contains(q, "zoneRankings") || strings.Contains(q, "encounterRankings") || strings.Contains(q, "characterRankings")) { // no points left for scores: they are left out
+			var without func(v any)
+			without = func(v any) {
+				m, _ := v.(map[string]any)
+				for k, x := range m {
+					if regexp.MustCompile(`^([zbadh]\d+|dps|hps|speed)$`).MatchString(k) {
+						m[k] = nil
+					} else {
+						without(x)
+					}
+				}
+			}
+			without(out["characterData"])
+			without(out["worldData"])
+			json.NewEncoder(w).Encode(map[string]any{"data": out, "errors": []any{map[string]any{"message": "You have run out of database points for this hour."}}})
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]any{"data": out})
@@ -425,9 +444,9 @@ func TestLogsStayNew(t *testing.T) {
 	if n := now() - 60; l.s.Chars[me].At < n || l.s.Guilds["5"].At < n || l.s.Rankings["201:dps"].At < n {
 		t.Error("Update brought nothing new")
 	}
-	// half a day later the rankings are read again without being asked for
+	// a day later the rankings are read again without being asked for
 	l.wishes = nil
-	l.s.Rankings["201:dps"].At = now() - 13*3600
+	l.s.Rankings["201:dps"].At = now() - 25*3600
 	all(l)
 	if l.s.Rankings["201:dps"].At < now()-60 {
 		t.Error("the rankings stay old")
@@ -470,7 +489,7 @@ func TestLogsTrouble(t *testing.T) {
 		t.Error("it doesn't stay away", l.until)
 	}
 	f.fail, l.until = 0, time.Time{}
-	f.spent = 600 // more than half is gone: nothing ahead of time, and with more gone, nothing by itself
+	f.spent = 520 // more than half is gone: nothing ahead of time, and with more gone, nothing by itself
 	all(l)
 	if l.me.name != "Ana Bell" || len(l.s.Fights) > 0 || len(l.s.Rankings) == 0 {
 		t.Error("points:", l.me, len(l.s.Fights), len(l.s.Rankings))
@@ -549,7 +568,10 @@ func TestScores(t *testing.T) {
 	if n := l.unscored("5", 12*time.Hour); len(n) != 0 {
 		t.Error("asked again at once:", n)
 	}
-	if n := l.unscored("5", 0); len(n) != 1 && len(n) != 2 {
+	for _, x := range g.S {
+		x.At -= 4 * 86400
+	}
+	if n := l.unscored("5", 12*time.Hour); len(n) == 0 {
 		t.Error("never asked again:", n)
 	}
 	kill := map[string]list{"abc": {list{201.0, 11.0, 0.0, "Ana Bell", "Rogue", "Combat", 97.0, 900.0}, list{201.0, 12.0, 0.0, "Gone", "Mage", "Fire", 98.0, 950.0}}}
@@ -566,5 +588,67 @@ func TestScores(t *testing.T) {
 	}
 	if r := guildRanks(kill, members, 1, map[string]*score{"ana bell": {R: list{list{2.0, 202.0, 0.0, "Combat", 50.0, 1.0}}}}); dig(r, "201") != nil && len(dig(r, "201", "dps").(list)) > 0 {
 		t.Log("a kill the scores of that raid don't know stays:", r)
+	}
+}
+
+// Without points for scores Warcraft Logs answers and leaves them out: nobody is taken for somebody without kills, and it goes on by itself
+func TestScoresRunOut(t *testing.T) {
+	f := newFakeWcl(t)
+	a, l, phone := logsAt(t, f)
+	phone(`{ ["kind"] = "character", ["key"] = "ana bell@pvp-us", ["label"] = "Ana Bell", ["at"] = 5 },`, "")
+	if err := l.setKey("my-id", "my-secret"); err != nil {
+		t.Fatal(err)
+	}
+	f.dry, f.scores = true, 240
+	all(l)
+	if l.s.Chars["ana bell@pvp-us"] != nil || l.s.Done["character:ana bell@pvp-us"] != nil || l.waiting() != 1 {
+		t.Fatal("an answer without scores was taken for one:", l.s.Chars, l.s.Done)
+	}
+	if !l.isDry() || time.Until(l.dry) < 20*time.Minute || l.step() {
+		t.Error("it doesn't wait for the next hour:", l.dry)
+	}
+	b, _ := os.ReadFile(filepath.Join(a.set.AddOns, logsAddon, "Data.lua"))
+	if d := readLua(string(b), logsAddon); num(d, "dry") < float64(now()) {
+		t.Error("the phone doesn't know:", dig(d, "dry"))
+	}
+	// a log costs none of those points
+	n := len(f.asked)
+	l.wishes = append(l.wishes, wish{kind: "report", key: "abc", at: now()})
+	all(l)
+	if l.s.Reports["abc"] == nil || len(f.asked) != n+1 {
+		t.Error("what it could get waits too:", len(f.asked)-n)
+	}
+	// the next hour
+	f.dry, f.scores, l.dry = false, 0, time.Time{}
+	all(l)
+	c := l.s.Chars["ana bell@pvp-us"]
+	if d := l.s.Done["character:ana bell@pvp-us"]; d == nil || d.None != "" || c == nil || len(dig(c.V, "zones").(obj)) == 0 || len(dig(c.V, "bosses").(obj)) == 0 {
+		t.Fatal("it never came:", d, c)
+	}
+	// no kill since: the single parses aren't read again
+	n = len(f.asked)
+	l.wishes = []wish{{kind: "character", key: "ana bell@pvp-us", at: now() + 1}}
+	all(l)
+	for _, q := range f.asked[n:] {
+		if strings.Contains(q, "encounterRankings") {
+			t.Error("the same parses again:", q)
+		}
+	}
+	if len(dig(l.s.Chars["ana bell@pvp-us"].V, "bosses").(obj)) == 0 {
+		t.Error("they got lost")
+	}
+	// one boss
+	l.wishes = []wish{{kind: "parses", key: "ana bell@pvp-us:201", at: now() + 1}}
+	all(l)
+	if d := l.s.Done["parses:ana bell@pvp-us:201"]; d == nil || d.None != "" {
+		t.Error("no parses:", d)
+	}
+	// what the dock before kept of it
+	l.s.Chars["gone wrong@pvp-us"] = &kept{At: now(), V: obj{"name": "Gone Wrong", "zones": obj{}, "bosses": obj{}}}
+	l.s.Done["character:gone wrong@pvp-us"] = &answered{At: now()}
+	l.s.Ver = 0
+	l.export(a.set.AddOns)
+	if l = newLogs(a, f.URL); l.s.Chars["gone wrong@pvp-us"] != nil || l.s.Done["character:gone wrong@pvp-us"] != nil || l.s.Chars["ana bell@pvp-us"] == nil {
+		t.Error("an old mistake stays")
 	}
 }
