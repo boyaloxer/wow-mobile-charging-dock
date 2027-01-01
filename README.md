@@ -2,8 +2,7 @@
 
 ![Charging Dock: the window of the program](docs/charging-dock.jpg)
 
-A small, free program that brings your [WoW Mobile](https://github.com/boyaloxer/wow-mobile) apps what an addon can't get by itself: auction prices, logs, blue
-posts and your own pictures. It runs beside the game and writes them into your AddOns folder.
+The official companion app for the [WoW Mobile](https://github.com/boyaloxer/wow-mobile) addon. Some extensions may require this due to game limitations.
 
 ## Download
 
@@ -29,7 +28,7 @@ Windows and macOS warn the first time, because the program isn't signed by a kno
 
 - **You can check it.** All of its code is here, and `checksums.txt` beside the downloads lets you check that yours arrived intact.
 - **It doesn't touch the game.** It never reads the game's memory, presses keys or changes the game's own files.
-- **Your key is yours.** It stays on this computer, goes to Warcraft Logs only, and is never shown again. On Windows it has the protection Windows uses for
+- **Your key is yours.** It stays on your computer, goes to Warcraft Logs only, and is never shown again. On Windows it has the protection Windows uses for
   its own passwords.
 - **Only you can open its page.** `http://127.0.0.1:47616` can't be reached from another computer.
 - **It writes only its own folders** in AddOns, all starting with `WoWMobile_`, and reads what your phone saved: starred items, what Logs asked for and
@@ -40,12 +39,23 @@ Windows and macOS warn the first time, because the program isn't signed by a kno
 - **Something isn't working?** Each app has a `#log` page that says what happened, with a button to copy it. Your key is never in it.
 - Its settings are in `%AppData%\WoWMobileChargingDock`, on a Mac in `~/Library/Application Support/WoWMobileChargingDock`.
 
-## Building it
+## For developers
 
-You need [Go](https://go.dev/dl/). In this folder, `go build` makes the program for the computer you are on, and `go test ./...` checks it.
+Just want to use it? You don't need any of this: the [download](#download) is ready to run.
 
 <details>
-<summary><b>For maintainers: releases and rules</b></summary>
+<summary><b>Build it from the code</b></summary>
+
+1. Install [Go](https://go.dev/dl/) (1.24 or newer).
+2. On this page press **Code**, then **Download ZIP**, and unzip it.
+3. Open a terminal in that folder and run `go build`. It makes `dock.exe` on Windows, or `dock` on a Mac.
+
+`go test ./...` runs the tests.
+
+</details>
+
+<details>
+<summary><b>Releases and rules, for maintainers</b></summary>
 
 **A release.** `python3 package.py` puts both downloads in `dist`. It needs Go, Pillow, and [rcodesign](https://github.com/indygreg/apple-platform-rs/releases)
 for the Mac app; with MinGW's `windres` it also renews the icon and version of the Windows program. Then make a release here with the
