@@ -25,6 +25,7 @@ type fakeWcl struct {
 	spent float64
 	fail  int
 	bad   string
+	old   bool // doesn't know a role
 }
 
 func sample(name string, path ...string) any {
@@ -143,6 +144,24 @@ func newFakeWcl(t *testing.T) *fakeWcl {
 		case strings.Contains(q, "encounter(id"):
 			e := in.Variables["e"].(float64)
 			out["worldData"] = map[string]any{"encounter": map[string]any{"id": e, "dps": pick("ranks", fmt.Sprintf("rankings-%.0f", e), "worldData", "encounter", "characterRankings"), "hps": pick("ranks", "rankings-hps", "worldData", "encounter", "characterRankings"), "speed": pick("ranks", "rankings-speed", "worldData", "encounter", "fightRankings")}}
+		case strings.Contains(q, "c0: character") && strings.Contains(q, "zoneRankings"): // the scores of a guild's members
+			if f.old && strings.Contains(q, "role:") {
+				fmt.Fprint(w, `{"errors":[{"message":"Unknown argument \"role\" on field \"zoneRankings\"."}]}`)
+				return
+			}
+			o := map[string]any{}
+			for _, m := range regexp.MustCompile(`(c\d+): character\(name: "([^"]+)"`).FindAllStringSubmatch(q, -1) {
+				if m[2] == "Bo Crow" { // better in a raid of somebody else's, which no log of the guild knows
+					key := "d2"
+					if f.old {
+						key = "a2"
+					}
+					o[m[1]] = map[string]any{"name": m[2], key: parsed(`{"metric":"dps","rankings":[{"encounter":{"id":201},"rankPercent":99.5,"totalKills":3,"bestAmount":1200.3,"spec":"Frost"},{"encounter":{"id":202},"rankPercent":null,"totalKills":0}]}`)}
+				} else {
+					o[m[1]] = nil
+				}
+			}
+			out["characterData"] = o
 		case strings.Contains(q, "c0: character"):
 			o := map[string]any{}
 			if known {
@@ -325,7 +344,8 @@ func TestLogs(t *testing.T) {
 	if num(g, "casts", "1", "1") != 2.3 || str(g, "casts", "1", "3") != "Big Boss" || num(g, "dots", "11", "1", "2") != 10 || num(g, "dots", "11", "2", "1") != 39 || dig(g, "auras", "1", "own") != true || num(g, "auras", "1", "up") != 50 || str(d, "abilities", "10", "1") != "Stab" || str(d, "zones", "1", "bosses", "1", "2") != "Big Boss" {
 		t.Fatal("the fight isn't as it was:", string(b))
 	}
-	if g := dig(d, "guilds", "5", "rankings", "201"); str(g, "dps", "1", "1") != "Ana Bell" || num(g, "dps", "1", "4") != 99 || str(g, "dps", "1", "6") != "abc" || dig(g, "dps", "3") != nil || num(g, "hps", "1", "5") != 300 {
+	// Bo's own kill there was a 40. Warcraft Logs scores him by a better one elsewhere, and healers by theirs
+	if g := dig(d, "guilds", "5", "rankings", "201"); str(g, "dps", "1", "1") != "Bo Crow" || num(g, "dps", "1", "4") != 99.5 || str(g, "dps", "1", "6") != "" || str(g, "dps", "2", "1") != "Ana Bell" || num(g, "dps", "2", "4") != 99 || str(g, "dps", "2", "6") != "abc" || dig(g, "dps", "3") != nil || num(g, "hps", "1", "5") != 300 {
 		t.Error("the guild's rankings:", g)
 	}
 	if b, _ := os.ReadFile(a.j.path); !strings.Contains(string(b), " logs ok Got ") || !strings.Contains(string(b), "Playing "+who) || strings.Contains(string(b), "my-secret") || strings.Contains(string(b), "my-id") {
@@ -363,7 +383,7 @@ func TestLogs(t *testing.T) {
 	for l.s.Done["guild:5"] == nil && l.step() {
 	}
 	fresh, _ = os.ReadFile(filepath.Join(a.set.AddOns, newAddon, "Data.lua"))
-	if g := dig(readLua(string(fresh), newAddon), "guilds", "5", "rankings", "201"); str(g, "dps", "1", "1") != "Ana Bell" {
+	if g := dig(readLua(string(fresh), newAddon), "guilds", "5", "rankings", "201"); str(g, "dps", "1", "1") != "Bo Crow" {
 		t.Error("the guild came without its rankings")
 	}
 	l.s.Me, l.me = me, person{"Ana Bell", "us", "pvp"}
@@ -506,5 +526,45 @@ func TestExtensions(t *testing.T) {
 	}
 	if _, apps := extensions(filepath.Join(a.set.AddOns, "nowhere")); apps != nil {
 		t.Error("apps out of nothing")
+	}
+}
+
+// Where a question about a role isn't understood, whatever a member's spec is ranked by is asked for; and a kill that was scored can be opened
+func TestScores(t *testing.T) {
+	f := newFakeWcl(t)
+	f.old = true
+	_, l, phone := logsAt(t, f)
+	phone("", `["name"] = "Ana Bell",`)
+	if err := l.setKey("my-id", "my-secret"); err != nil {
+		t.Fatal(err)
+	}
+	all(l)
+	g := l.s.Guilds["5"]
+	if !l.plain || len(g.S) != 2 {
+		t.Fatal("no scores:", g.S)
+	}
+	if r := dig(g.V, "rankings", "201", "dps").(list); r[0].(list)[0] != "Bo Crow" || r[0].(list)[3] != 99.5 {
+		t.Error("not the scores' order:", r)
+	}
+	if n := l.unscored("5", 12*time.Hour); len(n) != 0 {
+		t.Error("asked again at once:", n)
+	}
+	if n := l.unscored("5", 0); len(n) != 1 && len(n) != 2 {
+		t.Error("never asked again:", n)
+	}
+	kill := map[string]list{"abc": {list{201.0, 11.0, 0.0, "Ana Bell", "Rogue", "Combat", 97.0, 900.0}, list{201.0, 12.0, 0.0, "Gone", "Mage", "Fire", 98.0, 950.0}}}
+	members := list{list{"Ana Bell", "Rogue", 1.0}}
+	row := func(p float64) list {
+		r := guildRanks(kill, members, 1, map[string]*score{"ana bell": {R: list{list{2.0, 201.0, 0.0, "Combat", p, 1000.0}}}})
+		return dig(r, "201", "dps").(list)[0].(list)
+	}
+	if r := row(97.4); r[5] != "abc" || r[6] != 11.0 || r[4] != 1000.0 {
+		t.Error("the kill of a score can't be opened:", r)
+	}
+	if r := row(99.1); r[5] != "" {
+		t.Error("another kill is opened for a score:", r)
+	}
+	if r := guildRanks(kill, members, 1, map[string]*score{"ana bell": {R: list{list{2.0, 202.0, 0.0, "Combat", 50.0, 1.0}}}}); dig(r, "201") != nil && len(dig(r, "201", "dps").(list)) > 0 {
+		t.Log("a kill the scores of that raid don't know stays:", r)
 	}
 }

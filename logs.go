@@ -22,12 +22,17 @@ import (
 const logsAddon, newAddon = "WoWMobile_LogsData", "WoWMobile_LogsNew"
 
 type kept struct {
-	At, Used int64 // when it was read; when somebody last wanted it
-	V        obj   `json:",omitempty"`
-	L        list  `json:",omitempty"`
-	Mod      int64 `json:",omitempty"` // when something was added to it
-	X        list  `json:",omitempty"` // of a report: who did how well in its kills. Not for the game: the guild's rankings are made of it
-	Ab       obj   `json:",omitempty"` // the names and pictures of the abilities in it
+	At, Used int64             // when it was read; when somebody last wanted it
+	V        obj               `json:",omitempty"`
+	L        list              `json:",omitempty"`
+	Mod      int64             `json:",omitempty"` // when something was added to it
+	X        list              `json:",omitempty"` // of a report: who did how well in its kills. Not for the game: the guild's rankings are made of it
+	S        map[string]*score `json:",omitempty"` // of a guild: how Warcraft Logs scores its members. Not for the game either
+	Ab       obj               `json:",omitempty"` // the names and pictures of the abilities in it
+}
+type score struct { // a member's best on every boss, in any log and not only the guild's: { zone, boss, 1 for healing, spec, parse, amount }
+	At int64
+	R  list
 }
 type answered struct {
 	At   int64
@@ -57,6 +62,7 @@ type logs struct {
 	a       *app
 	w       *wcl
 	s       *logsStore
+	plain   bool   // Warcraft Logs doesn't take a role with a question for scores
 	file    string // where the store is kept
 	keyFile string
 	key     string // "", "new", "ok", "bad"
@@ -141,11 +147,11 @@ func (l *logs) setKey(id, secret string) error {
 		err = os.WriteFile(l.keyFile, b, 0o600)
 	}
 	if err != nil {
-		return errors.New("the key works, but it couldn't be saved on this computer")
+		return errors.New("the key works, but it couldn't be saved on your computer")
 	}
 	l.Lock()
 	l.w, l.key, l.why, l.until = w, "ok", "", time.Time{}
-	l.say("ok", "The key works. It is saved on this computer.")
+	l.say("ok", "The key works. It is saved on your computer.")
 	l.Unlock()
 	l.nudge()
 	return nil
@@ -320,7 +326,7 @@ func (l *logs) next() *job {
 	return nil
 }
 
-// A guild's rankings are the best its members did in its own logs. Every log with a kill no other log had is read once.
+// A guild's rankings are the best its members did: in its own logs, every one with a kill no other log had read once, and as Warcraft Logs scores them, which counts every log they are in.
 func (l *logs) unranked() *job {
 	var gs []string
 	for k, g := range l.s.Guilds {
@@ -333,6 +339,16 @@ func (l *logs) unranked() *job {
 	for _, k := range gs {
 		if todo := l.unread(k); len(todo) > 0 {
 			return &job{name: "Getting the rankings of " + str(l.s.Guilds[k].V, "name"), do: func() error { return l.rankReports(k, todo) }}
+		}
+		if names := l.unscored(k, 12*time.Hour); len(names) > 0 && l.tries["s"+k] < 3 {
+			return &job{name: "Getting the scores of " + str(l.s.Guilds[k].V, "name"), do: func() error {
+				l.tries["s"+k]++
+				err := l.scoreMembers(k, names)
+				if err == nil {
+					l.tries["s"+k] = 0
+				}
+				return err
+			}}
 		}
 	}
 	return nil
@@ -399,6 +415,98 @@ func (l *logs) rankReports(guild string, codes []string) error {
 	return nil
 }
 
+// How Warcraft Logs scores the members: what its own page of a guild shows. Who is in the guild's logs comes first.
+func (l *logs) unscored(guild string, than time.Duration) (names []string) {
+	g := l.s.Guilds[guild]
+	if g == nil {
+		return nil
+	}
+	raids, seen := map[string]bool{}, map[string]bool{}
+	for _, c := range arr(g.V, "reports") {
+		if rep := l.s.Reports[c.(string)]; rep != nil {
+			for _, e := range rep.X {
+				raids[low(e.(list)[3].(string))] = true
+			}
+		}
+	}
+	for _, first := range []bool{true, false} {
+		for _, m := range arr(g.V, "members") {
+			n := m.(list)[0].(string)
+			if raids[low(n)] != first || seen[low(n)] {
+				continue
+			}
+			seen[low(n)] = true
+			wait := than
+			if s := g.S[low(n)]; s != nil {
+				if len(s.R) == 0 && !first { // nobody who raids
+					wait = max(than, 3*24*time.Hour)
+				}
+				if time.Since(time.Unix(s.At, 0)) < wait {
+					continue
+				}
+			}
+			names = append(names, n)
+		}
+	}
+	return names
+}
+
+var healers = map[string]bool{"Priest": true, "Paladin": true, "Shaman": true, "Druid": true}
+
+const atOnce = 8 // members in one question
+
+func (l *logs) scoreMembers(guild string, names []string) error {
+	g := l.s.Guilds[guild]
+	names = names[:min(len(names), atOnce)]
+	class := map[string]string{}
+	for _, m := range arr(g.V, "members") {
+		c, _ := m.(list)[1].(string)
+		class[low(m.(list)[0].(string))] = c
+	}
+	server, region := slug(str(g.V, "server")), str(g.V, "region")
+	ask := func(roles bool) (any, error) {
+		q := "query { characterData {"
+		for i, n := range names {
+			q += fmt.Sprintf(" c%d: character(name: %s, serverSlug: %s, serverRegion: %s) { name", i, quoted(n), quoted(server), quoted(region))
+			for _, z := range l.s.Zones {
+				zone := id(num(z, "id"))
+				if !roles { // whatever their spec is ranked by
+					q += " a" + zone + ": zoneRankings(zoneID: " + zone + ")"
+					continue
+				}
+				q += " d" + zone + ": zoneRankings(zoneID: " + zone + ", metric: dps, role: DPS)"
+				if healers[class[low(n)]] {
+					q += " h" + zone + ": zoneRankings(zoneID: " + zone + ", metric: hps, role: Healer)"
+				}
+			}
+			q += " }"
+		}
+		d, err := l.ask(q+" } }", nil)
+		return dig(d, "characterData"), err
+	}
+	d, err := ask(!l.plain)
+	var wait *blocked
+	if !l.plain && (err != nil && err != errKey && !errors.As(err, &wait) && strings.HasPrefix(err.Error(), "Warcraft Logs said") || err == nil && refused(d)) {
+		l.plain = true
+		d, err = ask(false)
+	}
+	if err != nil {
+		return err
+	}
+	if g = l.s.Guilds[guild]; g == nil { // (gone while the question was on its way)
+		return nil
+	}
+	if g.S == nil {
+		g.S = map[string]*score{}
+	}
+	for i, n := range names {
+		g.S[low(n)] = &score{At: now(), R: scoresOf(dig(d, fmt.Sprint("c", i)), l.s.Zones)}
+	}
+	l.rankGuild(guild)
+	return nil
+}
+func quoted(s string) string { b, _ := json.Marshal(s); return string(b) }
+
 // a guild somebody asked for: with its rankings, or it isn't done
 func (l *logs) wholeGuild(g float64) error {
 	if err := l.getGuild("id: "+id(g), 1); err != nil {
@@ -407,6 +515,14 @@ func (l *logs) wholeGuild(g float64) error {
 	for _, c := range arr(l.s.Guilds[id(g)].V, "reports") { // one without rankings may have them by now
 		delete(l.tries, "x"+c.(string))
 	}
+	defer func() { // and how its members are scored. What an hour's points don't allow follows later
+		for names := l.unscored(id(g), 10*time.Minute); len(names) > 0 && l.w.used() < .85; names = l.unscored(id(g), 10*time.Minute) {
+			if err := l.scoreMembers(id(g), names); err != nil {
+				l.say("warn", "The scores of %s's members will follow: %s.", str(l.s.Guilds[id(g)].V, "name"), err)
+				return
+			}
+		}
+	}()
 	for i := 0; i < 8; i++ {
 		todo := l.unread(id(g))
 		if len(todo) == 0 {
@@ -430,7 +546,7 @@ func (l *logs) rankGuild(guild string) {
 			reports[c.(string)] = rep.X
 		}
 	}
-	g.V["rankings"], g.Mod = guildRanks(reports, arr(g.V, "members"), int(num(g.V, "size"))), now()
+	g.V["rankings"], g.Mod = guildRanks(reports, arr(g.V, "members"), int(num(g.V, "size")), g.S), now()
 }
 
 // Who looks at a player opens their best kills next: they are here before anybody asks
@@ -715,6 +831,9 @@ func (l *logs) getGuild(which string, wanted int64) error {
 	}
 	v["reports"] = codes
 	k := &kept{At: now(), V: v}
+	if was := l.s.Guilds[key]; was != nil {
+		k.Used, k.S = was.Used, was.S
+	}
 	if wanted > 0 {
 		k.Used = now()
 	}

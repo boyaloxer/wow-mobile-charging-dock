@@ -176,8 +176,42 @@ func parsesIn(r any) list {
 	return out
 }
 
+// what zoneRankings said of somebody, as a score keeps it. With a metric asked for it is d<zone> and h<zone>, without a<zone>
+func scoresOf(c any, zones list) list {
+	out := list{}
+	for _, z := range zones {
+		for _, k := range []string{"d", "h", "a"} {
+			r := dig(c, k+id(num(z, "id")))
+			heal := 0.0
+			if k == "h" || k == "a" && str(r, "metric") == "hps" {
+				heal = 1
+			}
+			for _, e := range arr(r, "rankings") {
+				if p := dig(e, "rankPercent"); num(e, "totalKills") > 0 && isNum(p) {
+					out = append(out, list{num(z, "id"), num(e, "encounter", "id"), heal, str(e, "spec"), r2(p.(float64)), r1(num(e, "bestAmount"))})
+				}
+			}
+		}
+	}
+	return out
+}
+
+// zoneRankings answers with an error of its own where it doesn't know what it is asked
+func refused(d any) bool {
+	m, _ := d.(obj)
+	for _, c := range m {
+		z, _ := c.(obj)
+		for _, r := range z {
+			if str(r, "error") != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // the best parse of each member on each boss: { [boss] = { dps = { { name, class, spec, parse, amount, code, fight }, ... }, hps = the same } }
-func guildRanks(reports map[string]list, members list, size int) obj {
+func guildRanks(reports map[string]list, members list, size int, scores map[string]*score) obj {
 	in := map[string]bool{}
 	for _, m := range members {
 		in[low(m.(list)[0].(string))] = true
@@ -201,8 +235,50 @@ func guildRanks(reports map[string]list, members list, size int) obj {
 			}
 		}
 	}
+	// Where Warcraft Logs scores somebody in a raid, that is what they have. A kill of the guild's with that very score can still be opened.
+	zone := map[string]float64{}
+	for _, s := range scores {
+		for _, e := range s.R {
+			zone[id(e.(list)[1].(float64))] = e.(list)[0].(float64)
+		}
+	}
+	for _, m := range members {
+		name := m.(list)[0].(string)
+		s := scores[low(name)]
+		if s == nil {
+			continue
+		}
+		class, _ := m.(list)[1].(string)
+		scored := map[string]bool{}
+		for _, e := range s.R {
+			scored[id(e.(list)[0].(float64))+":"+[]string{"dps", "hps"}[int(e.(list)[2].(float64))]] = true
+		}
+		kills := map[string]list{}
+		for k, who := range best {
+			boss, metric, _ := strings.Cut(k, ":")
+			if scored[id(zone[boss])+":"+metric] && who[name] != nil {
+				kills[k] = who[name]
+				delete(who, name)
+			}
+		}
+		for _, x := range s.R {
+			e := x.(list)
+			k := id(e[1].(float64)) + ":" + []string{"dps", "hps"}[int(e[2].(float64))]
+			row := list{name, class, e[3], e[4], e[5], "", 0.0}
+			if was := kills[k]; was != nil && math.Floor(was[3].(float64)) == math.Floor(e[4].(float64)) {
+				row[5], row[6] = was[5], was[6]
+			}
+			if best[k] == nil {
+				best[k] = map[string]list{}
+			}
+			best[k][name] = row
+		}
+	}
 	out := obj{}
 	for k, who := range best {
+		if len(who) == 0 {
+			continue
+		}
 		boss, metric, _ := strings.Cut(k, ":")
 		rows := list{}
 		for _, p := range who {
