@@ -1,7 +1,7 @@
 {
   "WoWMobile":           {"repo": "wow-mobile", "project": 1924662, "ready": "3.0.0-alpha57", "on_curseforge": "3.0.0-alpha57", "changes": ""},
   "WoWMobile_Market":    {"repo": "wow-mobile-market", "project": 1924639, "ready": "0.22", "on_curseforge": "0.22", "changes": ""},
-  "WoWMobile_Logs":      {"repo": "wow-mobile-logs", "project": 1924642, "ready": "0.21", "on_curseforge": "0.20", "changes": "Your guild's page no longer needs your own page to be there. Needs Charging Dock 0.34."},
+  "WoWMobile_Logs":      {"repo": "wow-mobile-logs", "project": 1924642, "ready": "0.21", "on_curseforge": "0.21", "changes": "Your guild's page no longer needs your own page to be there. Needs Charging Dock 0.34."},
   "WoWMobile_BluePosts": {"repo": "wow-mobile-blue-posts", "project": 1924646, "ready": "0.5", "on_curseforge": "0.5", "changes": ""},
   "WoWMobile_CustomArt": {"repo": "wow-mobile-custom-art", "project": 1924647, "ready": "0.11", "on_curseforge": "0.11", "changes": ""},
   "WoWMobile_HUD":       {"repo": "wow-mobile-hud", "project": 1924636, "ready": "0.30", "on_curseforge": "0.30", "changes": ""},
