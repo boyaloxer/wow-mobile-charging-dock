@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     if: github.ref == 'refs/heads/main'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: new
         name: Is this version out already?
         env: { GH_TOKEN: "${{ github.token }}" }
@@ -18,7 +18,7 @@ jobs:
           v=$(grep -oP 'const version = "\K[^"]+' main.go); echo "version=$v" >> "$GITHUB_OUTPUT"
           if gh release view "v$v" >/dev/null 2>&1; then echo "Charging Dock $v is out already."; else echo "yes=1" >> "$GITHUB_OUTPUT"; grep -q . publish/notes.md; fi
       - if: steps.new.outputs.yes
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with: { go-version: stable, cache: false }
       - if: steps.new.outputs.yes
         name: Test and build
@@ -41,4 +41,4 @@ jobs:
         run: |
           git diff --quiet publish/apps.json && exit 0
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -qm "On CurseForge: what was uploaded" publish/apps.json && git pull -q --rebase && git push -q
+          git commit -qm "On CurseForge: what was uploaded" publish/apps.json && git pull -q --rebase --autostash && git push -q
