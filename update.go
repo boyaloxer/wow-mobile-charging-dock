@@ -262,7 +262,7 @@ func (u *updater) run() {
 		if !paused && u.look() == nil && auto && canUpdate {
 			u.install()
 		}
-		time.Sleep(24 * time.Hour)
+		time.Sleep(3 * time.Hour)
 	}
 }
 
