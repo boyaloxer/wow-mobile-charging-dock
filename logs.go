@@ -616,7 +616,7 @@ func (l *logs) scoreMembers(guild string, names []string) error {
 	ask := func(roles bool) (any, error) {
 		q := "query { characterData {"
 		for i, n := range names {
-			q += fmt.Sprintf(" c%d: character(name: %s, serverSlug: %s, serverRegion: %s) { name", i, quoted(n), quoted(server), quoted(region))
+			q += fmt.Sprintf(" c%d: character(name: %s, serverSlug: %s, serverRegion: %s) { name classID level server { name slug region { slug } } guilds { id name }", i, quoted(n), quoted(server), quoted(region))
 			asked[i] = nil
 			for _, z := range l.s.Zones {
 				zone := id(num(z, "id"))
@@ -667,9 +667,57 @@ func (l *logs) scoreMembers(guild string, names []string) error {
 			continue
 		}
 		g.S[low(n)] = &score{At: now(), R: scoresOf(c, l.s.Zones)}
+		l.pageOf(c, asked[i])
 	}
 	l.rankGuild(guild)
 	return short
+}
+
+// What the scores of a member say is their page too, for the raids that were asked for. The others are marked as not known yet.
+func (l *logs) pageOf(c any, asked []string) {
+	m, _ := c.(obj)
+	if m == nil || str(m, "server", "name") == "" {
+		return
+	}
+	got := map[string]bool{}
+	for _, k := range asked {
+		zone := k[1:]
+		if k[0] == 'h' && len(arr(m, "z"+zone, "rankings")) > 0 && num(m, "z"+zone, "bestPerformanceAverage") > 0 {
+			continue // (their damage is there: what Warcraft Logs shows first)
+		}
+		if r := dig(m, k); r != nil && str(r, "error") == "" {
+			m["z"+zone], got[zone] = r, true
+		}
+	}
+	if len(got) == 0 {
+		return
+	}
+	key, v := characterOf(m, l.s.Zones, l.s.Classes)
+	was, miss := l.s.Chars[key], obj{}
+	zones := v["zones"].(obj)
+	for _, z := range l.s.Zones {
+		zone := id(num(z, "id"))
+		if got[zone] {
+			continue
+		}
+		if was == nil || dig(was.V, "miss", zone) == true {
+			miss[zone] = true
+		} else if old := dig(was.V, "zones", zone); old != nil {
+			zones[zone] = old
+		}
+	}
+	k := &kept{At: now(), V: v}
+	if was != nil {
+		k.Used, k.K = was.Used, was.K
+		if b, ok := was.V["bosses"].(obj); ok {
+			v["bosses"] = b
+		}
+		v["spec"] = or(v["spec"], was.V["spec"])
+	}
+	if len(miss) > 0 {
+		v["miss"] = miss
+	}
+	l.s.Chars[key] = k
 }
 func quoted(s string) string { b, _ := json.Marshal(s); return string(b) }
 
@@ -1359,7 +1407,7 @@ func (l *logs) lua(name string, since int64) []byte {
 }
 func (l *logs) export(addons string) {
 	l.wrote, l.dirty = time.Now(), false
-	trim(l.s.Chars, 80, l.s.Me)
+	trim(l.s.Chars, 200, l.s.Me)
 	trim(l.s.Guilds, 20, "")
 	trim(l.s.Reports, 100, "")
 	trim(l.s.Fights, 100, "")

@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "0.34"
+const version = "0.35"
 const home = "https://umbralmarket.com"
 const port = "47616"
 

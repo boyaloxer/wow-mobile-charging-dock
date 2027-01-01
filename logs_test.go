@@ -684,3 +684,32 @@ func TestScoresInOrder(t *testing.T) {
 		t.Error("all parses would be read again")
 	}
 }
+
+// Who was scored for the guild's page has a page of their own from that, and the raids that weren't asked for are marked
+func TestPageOfAMember(t *testing.T) {
+	f := newFakeWcl(t)
+	_, l, phone := logsAt(t, f)
+	phone("", `["name"] = "Ana Bell",`)
+	if err := l.setKey("my-id", "my-secret"); err != nil {
+		t.Fatal(err)
+	}
+	all(l)
+	zone := id(num(l.s.Zones[0], "id"))
+	e := obj{"encounter": obj{"id": 201.0}, "rankPercent": 88.0, "medianPercent": 70.0, "totalKills": 3.0, "bestAmount": 500.0, "fastestKill": 90000.0}
+	c := func() obj {
+		return obj{"name": "Cy Dune", "classID": 1.0, "level": 60.0, "server": obj{"name": "PvP", "slug": "pvp", "region": obj{"slug": "US"}}, "d" + zone: obj{"bestPerformanceAverage": 88.0, "metric": "dps", "rankings": list{e}}}
+	}
+	l.s.Zones = append(l.s.Zones, obj{"id": 9999.0, "name": "Elsewhere", "bosses": list{}})
+	l.pageOf(c(), []string{"d" + zone})
+	k := l.s.Chars["cy dune@pvp-us"]
+	if k == nil || num(k.V, "zones", zone, "best") != 88 || dig(k.V, "miss", "9999") != true || dig(k.V, "miss", zone) != nil {
+		t.Fatal(k)
+	}
+	// the whole page was read: nothing is marked, nothing gets lost
+	delete(k.V, "miss")
+	k.V["zones"].(obj)["9999"], k.V["bosses"], k.Used = obj{"best": 5.0}, obj{"201": list{1.0}}, 7
+	l.pageOf(c(), []string{"d" + zone})
+	if k = l.s.Chars["cy dune@pvp-us"]; num(k.V, "zones", "9999", "best") != 5 || k.V["miss"] != nil || k.Used != 7 || len(k.V["bosses"].(obj)) != 1 {
+		t.Error(k.V)
+	}
+}

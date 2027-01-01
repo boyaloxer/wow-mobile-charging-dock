@@ -1,8 +1,7 @@
-**New since 0.33**
+**New since 0.34**
 
-- **Your guild comes first.** The hour's scores go to your page and your guild's raiders, and only then to single parses and the boss rankings. It asks for a few at a time, so it gets further in every hour.
-- **Nothing twice.** The single parses it already has aren't read again after an update of the dock.
-- It goes with Logs 0.21, which shows your guild also while your own page is on its way.
+- **Guild members come with a page of their own.** What is read for a guild's leaderboard now fills each raider's page too, without costing any more of the hour's scores.
+- It goes with Logs 0.22, which opens a guild member at once with what the leaderboard has of them.
 
 **Windows:** unzip it and open the program. If you have an older one, just open the new one: it closes the other.
 **Mac:** macOS 13 or newer. Allow it under System Settings > Privacy & Security the first time. Tried there with Market; the other apps not yet.
