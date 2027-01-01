@@ -565,13 +565,13 @@ func TestScores(t *testing.T) {
 	if r := dig(g.V, "rankings", "201", "dps").(list); r[0].(list)[0] != "Bo Crow" || r[0].(list)[3] != 99.5 {
 		t.Error("not the scores' order:", r)
 	}
-	if n := l.unscored("5", 12*time.Hour); len(n) != 0 {
+	if n := l.unscored("5", 12*time.Hour, true); len(n) != 0 {
 		t.Error("asked again at once:", n)
 	}
 	for _, x := range g.S {
 		x.At -= 4 * 86400
 	}
-	if n := l.unscored("5", 12*time.Hour); len(n) == 0 {
+	if n := l.unscored("5", 12*time.Hour, true); len(n) == 0 {
 		t.Error("never asked again:", n)
 	}
 	kill := map[string]list{"abc": {list{201.0, 11.0, 0.0, "Ana Bell", "Rogue", "Combat", 97.0, 900.0}, list{201.0, 12.0, 0.0, "Gone", "Mage", "Fire", 98.0, 950.0}}}
@@ -650,5 +650,37 @@ func TestScoresRunOut(t *testing.T) {
 	l.export(a.set.AddOns)
 	if l = newLogs(a, f.URL); l.s.Chars["gone wrong@pvp-us"] != nil || l.s.Done["character:gone wrong@pvp-us"] != nil || l.s.Chars["ana bell@pvp-us"] == nil {
 		t.Error("an old mistake stays")
+	}
+}
+
+// With few points the guild's raiders come before single parses, and the questions are small
+func TestScoresInOrder(t *testing.T) {
+	f := newFakeWcl(t)
+	_, l, phone := logsAt(t, f)
+	phone("", `["name"] = "Ana Bell",`)
+	if err := l.setKey("my-id", "my-secret"); err != nil {
+		t.Fatal(err)
+	}
+	all(l)
+	members, parses := -1, -1
+	for i, q := range f.asked {
+		if strings.Contains(q, "c0: character") && strings.Contains(q, "zoneRankings") && members < 0 {
+			members = i
+		}
+		if strings.Contains(q, "encounterRankings") && parses < 0 {
+			parses = i
+		}
+		if n := strings.Count(q, "encounterRankings("); n > 3 {
+			t.Error("too much at once:", n)
+		}
+	}
+	if members < 0 || parses < members {
+		t.Error("the order:", members, parses)
+	}
+	c := l.s.Chars[l.s.Me]
+	c.K, l.s.Ver = nil, 1
+	l.export(t.TempDir())
+	if l = newLogs(l.a, f.URL); l.singles(l.s.Me) != nil && len(l.s.Chars[l.s.Me].K) == 0 {
+		t.Error("all parses would be read again")
 	}
 }

@@ -208,3 +208,8 @@ func (w *wcl) scorePoints() float64 {
 	defer w.Unlock()
 	return w.scored
 }
+func (w *wcl) scoreLimit() float64 {
+	w.Lock()
+	defer w.Unlock()
+	return w.scores
+}
