@@ -263,6 +263,21 @@ const needOf = (x: Host, show: (p: any) => boolean, trees: any[]): string | bool
 	x.player.setTalentsString(was);
 	return out;
 };
+// on which of the other choices it depends whether a choice is there: { id, values }[]
+const whenOf = (x: Host, g: Given, given: Given[], trees: any[]) => {
+	const { player } = x, was = player.getTalentsString(), out: any[] = [];
+	const shown = () => { try { return !!g.input.showWhen(player); } catch { return false; } };
+	player.setTalentsString(trees.map(t => t.talents.map((a: any) => a.maxPoints).join('')).join('-'));
+	for (const o of given) {
+		if (o === g || o.kind === 'number' || !!o.rotation !== !!g.rotation) continue;
+		const now = o.input.getValue(player), all = o.kind === 'bool' ? [false, true] : iconEnumValues(o.input, player).map((v: any) => v.value), yes: any[] = [];
+		for (const v of all) { o.input.setValue(player, v); if (shown()) yes.push(v); }
+		if (yes.length && yes.length < all.length) out.push({ id: o.id, values: yes });
+		o.input.setValue(player, now);
+	}
+	player.setTalentsString(was);
+	return out;
+};
 const specOut = async (config: any) => {
 	const key = Spec[config.spec], x = await make(key);
 	const { player, sim } = x, db = Database.getSync() as any;
@@ -309,7 +324,14 @@ const specOut = async (config: any) => {
 	const gear = (config.presets.gear || []).map((g: any) => ({ name: g.name, group: g.group || undefined, gear: gearOut(sim.db.lookupEquipmentSpec(g.gear).asSpec()) })).filter((g: any) => !known.includes(JSON.stringify(g.gear)));
 	const opts = given.map(({ id, input, kind, rotation, head }) => {
 		const o: any = { id, kind, rotation, head, label: input.label || undefined, tip: input.labelTooltip || undefined, ...idOf(input.actionId) };
-		if (input.showWhen) { const n = needOf(x, input.showWhen, trees); if (n !== true) o.need = n || undefined; if (n === false && !input.showWhen(player)) o.hidden = true; }
+		if (input.showWhen) {
+			const when = whenOf(x, { id, input, kind, rotation }, given, trees), by = when.map(w => given.find(g => g.id === w.id)!), was = by.map(g => g.input.getValue(player));
+			by.forEach((g, i) => g.input.setValue(player, when[i].values[0]));
+			const n = needOf(x, input.showWhen, trees);
+			by.forEach((g, i) => g.input.setValue(player, was[i]));
+			if (n !== true) o.need = n || undefined;
+			if (when.length) o.when = when; else if (n === false && !input.showWhen(player)) o.hidden = true;
+		}
 		if (kind === 'enum') o.values = iconEnumValues(input, player).map((v: any) => ({ v: v.value, name: v.name || v.text || undefined, ...idOf(v.actionId) }));
 		if (kind === 'number') { o.max = input.max; o.float = input.float || undefined; o.low = input.positive ? 0 : undefined; }
 		if (kind === 'bool' && input.value !== undefined) o.value = input.value;
