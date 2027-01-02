@@ -160,8 +160,11 @@ const apply = (x: Host, w: any): string[] => {
 	}
 	player.setGear(sim.db.lookupEquipmentSpec(EquipmentSpec.fromJson({ items } as any)));
 	const worn = player.getGear().asSpec().items;
+	const taken = new Set<number>();
 	for (let i = 0; i < SLOTS; i++) {
-		const a: any = items[i], b = worn[i];
+		// (a single ring goes to the first of the two places, whichever it was given for)
+		const a: any = items[i], at = worn[i]?.id === a.id ? i : worn.findIndex((w: any, k: number) => w.id === a.id && !taken.has(k) && (items[k] as any)?.id !== a.id), b = at >= 0 ? worn[at] : undefined;
+		if (a.id && at >= 0) taken.add(at);
 		const name = a.id && sim.db.getItemById(a.id).name;
 		if (a.id && !b?.id) left.push(name);
 		else if (a.enchant && !b.enchant) left.push('The enchant on ' + name);
