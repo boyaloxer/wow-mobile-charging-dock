@@ -227,38 +227,83 @@ func (u *updater) replace(found, pack, sums string) error {
 	if !bytes.HasPrefix(program, []byte("MZ")) {
 		return errors.New("there is no program in the download")
 	}
-	// Windows lets a running program be renamed, but not overwritten
+	// Windows lets a running program be renamed, but not overwritten or deleted. So the one before gets a name that is free: the usual
+	// one may be taken, even by the program that runs now, when somebody put a version there by hand
 	fresh, was := u.exe+".new", u.exe+".old"
-	if err := os.WriteFile(fresh, program, 0o755); err != nil {
+	for i := 2; i < 100; i++ {
+		if again(func() error { return gone(was) }) == nil {
+			break
+		}
+		was = fmt.Sprintf("%s.old%d", u.exe, i)
+	}
+	if err := again(func() error { return os.WriteFile(fresh, program, 0o755) }); err != nil {
 		os.Remove(fresh)
-		return errors.New("the dock may not change files in its own folder")
+		return errors.New(u.locked())
 	}
-	if err := os.Remove(was); err != nil && !os.IsNotExist(err) { // somebody put this version there by hand while it ran: it is the program that runs now
-		was += "2"
-		os.Remove(was)
-	}
-	if err := os.Rename(u.exe, was); err != nil {
+	there := true // (the program may be gone from its place)
+	if _, err := os.Stat(u.exe); os.IsNotExist(err) {
+		there = false
+	} else if err := again(func() error { return os.Rename(u.exe, was) }); err != nil {
 		os.Remove(fresh)
-		return errors.New("the dock may not change files in its own folder")
+		return errors.New(u.locked())
 	}
-	if err := os.Rename(fresh, u.exe); err != nil {
-		os.Rename(was, u.exe)
+	back := func() {
+		if there {
+			os.Rename(was, u.exe)
+		}
+	}
+	if err := again(func() error { return os.Rename(fresh, u.exe) }); err != nil { // a virus scanner may still be looking at it
+		back()
 		os.Remove(fresh)
 		return errors.New("the new version couldn't be put in place")
 	}
-	if err := u.start(u.exe); err != nil { // then this one stays
+	if err := again(func() error { return u.start(u.exe) }); err != nil { // then this one stays
 		os.Remove(u.exe)
-		os.Rename(was, u.exe)
+		back()
 		return errors.New("the new version didn't start")
 	}
 	u.a.j.add("market", "ok", "Updated from %s to %s.", version, found)
 	return nil
 }
 
+// a few tries: another program may have the file open for a moment
+func again(do func() error) (err error) {
+	for i := 0; i < 5; i++ {
+		if err = do(); err == nil || i == 4 {
+			return err
+		}
+		time.Sleep(pause)
+	}
+	return err
+}
+
+var pause = 300 * time.Millisecond
+
+func gone(file string) error {
+	if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+func (u *updater) locked() string {
+	return "Windows doesn't let me change files in " + filepath.Dir(u.exe) + ". Move the program to another folder, such as your Documents, and try again"
+}
+
+// the programs of the updates before
+func (u *updater) tidy() {
+	if l, err := os.ReadDir(filepath.Dir(u.exe)); err == nil {
+		for _, e := range l {
+			if rest, ok := strings.CutPrefix(e.Name(), filepath.Base(u.exe)+".old"); ok && !e.IsDir() && strings.Trim(rest, "0123456789") == "" {
+				os.Remove(filepath.Join(filepath.Dir(u.exe), e.Name()))
+			}
+		}
+	}
+}
+
 func (u *updater) run() {
 	time.Sleep(20 * time.Second)
-	os.Remove(u.exe + ".old") // of the update before
-	os.Remove(u.exe + ".old2")
+	u.tidy()
 	for {
 		u.a.Lock()
 		paused, auto := u.a.set.Paused, u.a.set.AutoUpdate

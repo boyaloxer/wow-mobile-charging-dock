@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestUpdate(t *testing.T) {
@@ -102,6 +103,28 @@ func TestUpdate(t *testing.T) {
 	if b, _ := os.ReadFile(u.exe + ".old"); string(b) != "MZ this one" {
 		t.Fatal("the older one isn't kept until the next start")
 	}
+	// the name for the one before is taken, by something that can't be deleted (as the running program on Windows)
+	pause = time.Millisecond
+	os.Remove(u.exe + ".old")
+	os.MkdirAll(filepath.Join(u.exe+".old", "x"), 0o755)
+	body = pack("Charging Dock.exe", "MZ newer still")
+	if err := u.install(); err != nil || started != 2 {
+		t.Fatal(err)
+	}
+	is("MZ newer still")
+	if b, _ := os.ReadFile(u.exe + ".old2"); string(b) != "MZ the new one" {
+		t.Fatal("the older one isn't kept under another name")
+	}
+	u.tidy()
+	if _, err := os.Stat(u.exe + ".old2"); err == nil {
+		t.Fatal("the older one isn't cleaned up")
+	}
+	is("MZ newer still")
+	os.Remove(u.exe) // moved away by hand while it ran
+	if err := u.install(); err != nil || started != 3 {
+		t.Fatal(err)
+	}
+	is("MZ newer still")
 	// the real one trusts GitHub only
 	r := newUpdater(a)
 	for _, x := range []string{"http://github.com/a", "https://github.com.evil.example/a", "https://evil.example/a", "https://notgithub.com/a"} {
