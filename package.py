@@ -47,7 +47,7 @@ MAC = """Needs macOS 13 or newer.
 2. The first time, your Mac will stop it, because the app isn't signed with Apple. Close that message, open
    System Settings > Privacy & Security, scroll down and click "Open Anyway" next to the dock's name.
 """
-LICENSE = open(os.path.join(HERE, "LICENSE")).read()
+LICENSE = open(os.path.join(HERE, "LICENSE")).read() + "\n\n" + open(os.path.join(HERE, "NOTICE")).read()
 def build(system, arch, to, flags=""):
     subprocess.run(["go", "build", "-trimpath", "-ldflags", "-s -w " + flags, "-o", to, "."], cwd=HERE, check=True, env={**os.environ, "GOOS": system, "GOARCH": arch, "CGO_ENABLED": "0"}); return open(to, "rb").read()
 def resource(): # the icon and name Windows shows for the program; go build picks the .syso up by itself

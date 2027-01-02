@@ -233,7 +233,10 @@ func (u *updater) replace(found, pack, sums string) error {
 		os.Remove(fresh)
 		return errors.New("the dock may not change files in its own folder")
 	}
-	os.Remove(was)
+	if err := os.Remove(was); err != nil && !os.IsNotExist(err) { // somebody put this version there by hand while it ran: it is the program that runs now
+		was += "2"
+		os.Remove(was)
+	}
 	if err := os.Rename(u.exe, was); err != nil {
 		os.Remove(fresh)
 		return errors.New("the dock may not change files in its own folder")
@@ -255,6 +258,7 @@ func (u *updater) replace(found, pack, sums string) error {
 func (u *updater) run() {
 	time.Sleep(20 * time.Second)
 	os.Remove(u.exe + ".old") // of the update before
+	os.Remove(u.exe + ".old2")
 	for {
 		u.a.Lock()
 		paused, auto := u.a.set.Paused, u.a.set.AutoUpdate
