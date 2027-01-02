@@ -1,0 +1,80 @@
+# Every new WoWSims version, a few hours after it is out: takes the code of WoWSims' own page that turns a character into a simulation
+# and the lists the phone shows, packs them, and puts them on the branch "wowsims", where every Charging Dock looks for updates.
+# The building runs WoWSims' own tools, so it gets no right to write here; only the small last job does.
+name: WoWSims
+on:
+  schedule: [{ cron: "23 */6 * * *" }]
+  push: { branches: [main], paths: ["sims-page/**"] }
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: wowsims
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs: { tag: "${{ steps.new.outputs.tag }}" }
+    steps:
+      - id: new
+        name: Is there a new version?
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          tag=$(gh api repos/wowsims/forever/releases/latest --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+(\.[0-9]+)+$ ]]
+          have=$(curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/wowsims/latest.txt" || true)
+          echo "WoWSims has $tag, we have ${have:-nothing}"
+          if [ "$tag" != "$have" ] || [ "$GITHUB_EVENT_NAME" = push ]; then echo "tag=$tag" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.new.outputs.tag
+        uses: actions/checkout@v5
+        with: { path: dock, persist-credentials: false }
+      - if: steps.new.outputs.tag
+        uses: actions/checkout@v5
+        with: { repository: wowsims/forever, ref: "${{ steps.new.outputs.tag }}", path: wowsims, persist-credentials: false }
+      - if: steps.new.outputs.tag
+        uses: actions/setup-go@v6
+        with: { go-version-file: wowsims/go.mod, cache: false }
+      - if: steps.new.outputs.tag
+        uses: actions/setup-node@v5
+        with: { node-version: 26, package-manager-cache: false }
+      - if: steps.new.outputs.tag
+        uses: ./wowsims/.github/actions/setup-protoc
+      - if: steps.new.outputs.tag
+        name: What WoWSims makes before it builds its page
+        working-directory: wowsims
+        run: |
+          go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
+          npm ci --no-audit --no-fund
+          make proto go-to-ts
+      - if: steps.new.outputs.tag
+        name: Their own program, checked
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ steps.new.outputs.tag }}" }
+        run: |
+          mkdir cli && cd cli
+          gh release download "$TAG" -R wowsims/forever -p wowsimcli_linux_amd64.zip -p checksums.txt
+          sha256sum -c --ignore-missing --strict checksums.txt
+          unzip -q wowsimcli_linux_amd64.zip && install wowsimcli /tmp/wowsimcli
+      - if: steps.new.outputs.tag
+        name: Pack it, and check every setup of their page
+        env: { TAG: "${{ steps.new.outputs.tag }}", WOWSIMCLI: /tmp/wowsimcli }
+        run: |
+          mkdir out && sh dock/sims-page/make.sh "$PWD/wowsims" "$TAG" "$PWD/out"
+          ls -l out && test "$(stat -c %s "out/$TAG.json.gz")" -gt 200000
+      - if: steps.new.outputs.tag
+        uses: actions/upload-artifact@v4
+        with: { name: pack, path: "out/*[zt]", if-no-files-found: error }
+  publish:
+    needs: build
+    if: needs.build.outputs.tag
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: wowsims }
+      - uses: actions/download-artifact@v5
+        with: { name: pack, path: /tmp/pack }
+      - env: { TAG: "${{ needs.build.outputs.tag }}" }
+        run: |
+          cp "/tmp/pack/$TAG.json.gz" /tmp/pack/LICENSES.txt . && echo "$TAG" > latest.txt
+          ls -1v v*.json.gz | head -n -5 | xargs -r git rm -q --
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$TAG.json.gz" LICENSES.txt latest.txt && if ! git diff --cached --quiet; then git commit -qm "WoWSims $TAG" && git push -q; fi

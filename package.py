@@ -48,6 +48,10 @@ MAC = """Needs macOS 13 or newer.
    System Settings > Privacy & Security, scroll down and click "Open Anyway" next to the dock's name.
 """
 LICENSE = open(os.path.join(HERE, "LICENSE")).read() + "\n\n" + open(os.path.join(HERE, "NOTICE")).read()
+for d, _, files in sorted(os.walk(os.path.join(HERE, "vendor"))):  # what the Go program is built with
+    for f in sorted(files):
+        if f.startswith("LICENSE"):
+            LICENSE += "\n\n----------\n\nThis program contains " + os.path.relpath(d, os.path.join(HERE, "vendor")).replace(os.sep, "/") + ":\n\n" + open(os.path.join(d, f), encoding="utf-8").read()
 def build(system, arch, to, flags=""):
     subprocess.run(["go", "build", "-trimpath", "-ldflags", "-s -w " + flags, "-o", to, "."], cwd=HERE, check=True, env={**os.environ, "GOOS": system, "GOARCH": arch, "CGO_ENABLED": "0"}); return open(to, "rb").read()
 def resource(): # the icon and name Windows shows for the program; go build picks the .syso up by itself

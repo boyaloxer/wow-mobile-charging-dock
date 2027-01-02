@@ -506,6 +506,8 @@ func luaValue(b *strings.Builder, v any) {
 		b.WriteString(luaText(x))
 	case prose:
 		b.WriteString(x.lua())
+	case jsonText:
+		b.WriteString(x.lua())
 	case rowsText:
 		b.WriteString(x.lua())
 	case int64:

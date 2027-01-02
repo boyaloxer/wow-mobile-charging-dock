@@ -29,15 +29,15 @@ import (
 	"time"
 )
 
-const simsRepo = "wowsims/forever"
+const simsRepo, simsPages = "wowsims/forever", "https://raw.githubusercontent.com/boyaloxer/wow-mobile-charging-dock/wowsims" // (simspage.go)
 
 type simsNet struct {
-	web, raw string // github.com and where it has single files (the tests have their own)
-	client   *http.Client
+	web, raw, pages string // github.com and where it has single files, and our own branch (the tests have their own)
+	client          *http.Client
 }
 
 func newSimsNet() *simsNet {
-	n := &simsNet{web: "https://github.com/" + simsRepo, raw: "https://raw.githubusercontent.com/" + simsRepo}
+	n := &simsNet{web: "https://github.com/" + simsRepo, raw: "https://raw.githubusercontent.com/" + simsRepo, pages: simsPages}
 	n.client = &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 		h := r.URL.Hostname()
 		if len(via) > 5 || !(r.URL.Scheme == "https" && (h == "github.com" || strings.HasSuffix(h, ".githubusercontent.com")) || strings.HasPrefix(r.URL.String(), n.web)) {
@@ -71,26 +71,18 @@ func (n *simsNet) get(at string, most int64) ([]byte, error) {
 	return b, nil
 }
 
-var simsTag = regexp.MustCompile(`/releases/download/(v\d+\.\d+\.\d+)/`)
+var simsTag = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
 
-// the newest release: GitHub leads from "latest" to it
+// the newest release that has everything: made ready within hours of WoWSims' own
 func (n *simsNet) newest() (string, error) {
-	c := *n.client
-	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	req, err := http.NewRequest("GET", n.web+"/releases/latest/download/checksums.txt", nil)
+	b, err := n.get(n.pages+"/latest.txt", 100)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", agent)
-	res, err := c.Do(req)
-	if err != nil {
-		return "", errors.New("no connection to GitHub")
+	if t := strings.TrimSpace(string(b)); simsTag.MatchString(t) {
+		return t, nil
 	}
-	res.Body.Close()
-	if m := simsTag.FindStringSubmatch(res.Header.Get("Location")); m != nil {
-		return m[1], nil
-	}
-	return "", fmt.Errorf("GitHub didn't say which version of WoWSims is the newest (%d)", res.StatusCode)
+	return "", errors.New("GitHub didn't say which version of WoWSims is the newest")
 }
 
 // one version of WoWSims, in a folder of its own: the program, its language and its lists
@@ -98,7 +90,7 @@ type simsVersion struct {
 	tag, dir string
 	pb       *pbSchema
 	db       *simsDB
-	rogue    *simsSpec
+	pack     *simsPack
 }
 
 func simsProgram() string {
@@ -109,9 +101,6 @@ func simsProgram() string {
 }
 
 var protoImport = regexp.MustCompile(`(?m)^import\s+"([\w./]+)"`)
-var tsImport = regexp.MustCompile(`(?m)^import (\w+) from '\./([\w./-]+\.json)'`)
-
-const rogueAt = "ui/specs/rogue/dps/"
 
 // gets a version. Only a complete one gets its name, so what broke off is never used
 func (n *simsNet) fetch(base, tag string, tell func(string)) error {
@@ -194,21 +183,17 @@ func (n *simsNet) fetch(base, tag string, tell func(string)) error {
 			todo = append(todo, m[1])
 		}
 	}
-	for _, f := range []string{"assets/database/db.json", "ui/sim/talents/trees/rogue.json", "ui/sim/constants/other.ts", "ui/features/settings/model/consumables_auto_gen.ts", rogueAt + "apls/default.apl.json", rogueAt + "spec.ts"} {
-		if _, err := keep(f, 60<<20); err != nil {
-			return err
-		}
-	}
-	if b, err = keep(rogueAt+"presets.ts", 4<<20); err != nil {
+	if _, err := keep("assets/database/db.json", 60<<20); err != nil {
 		return err
 	}
-	for _, m := range tsImport.FindAllStringSubmatch(noComments(string(b)), -1) {
-		if strings.Contains(m[2], "..") {
-			continue
-		}
-		if _, err := keep(rogueAt+m[2], 4<<20); err != nil {
-			return err
-		}
+	if b, err = n.get(n.pages+"/"+tag+".json.gz", 40<<20); err != nil {
+		return err
+	}
+	if _, err = readPack(b, tag); err != nil {
+		return err
+	}
+	if err = os.WriteFile(filepath.Join(tmp, simsPackFile), b, 0o644); err != nil {
+		return err
 	}
 	to := filepath.Join(base, tag)
 	os.RemoveAll(to)
@@ -241,7 +226,7 @@ func openSims(base, tag string) (*simsVersion, error) {
 	if v.db, err = readSimsDB(filepath.Join(v.dir, "assets", "database", "db.json")); err != nil {
 		return nil, err
 	}
-	if v.rogue, err = readRogue(v); err != nil {
+	if v.pack, err = openPack(v.dir, tag); err != nil {
 		return nil, err
 	}
 	return v, nil

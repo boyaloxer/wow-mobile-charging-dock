@@ -1,4 +1,5 @@
-The Charging Dock shows the logo of WoWSims (https://github.com/wowsims/forever, art/wowsims.png), and gets and runs their simulator. WoWSims is under this license:
+The Charging Dock shows the logo of WoWSims (https://github.com/wowsims/forever, art/wowsims.png), gets and runs their simulator, and reads
+a character the way their page does, with the code of that page (sims-page packs it, on the branch "wowsims"). WoWSims is under this license:
 
 MIT License
 

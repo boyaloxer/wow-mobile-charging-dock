@@ -22,7 +22,7 @@ Windows and macOS warn the first time, because the program isn't signed by a kno
 | **[Market](https://github.com/boyaloxer/wow-mobile-market)** | Your auction house's prices, once an hour. Data by [Umbral Market](https://umbralmarket.com/forever) |
 | **[Logs](https://github.com/boyaloxer/wow-mobile-logs#your-warcraft-logs-key)** | Rankings, players, guilds and fights, with your own free key. Data by [Warcraft Logs](https://www.warcraftlogs.com) |
 | **[Blue Posts](https://github.com/boyaloxer/wow-mobile-blue-posts)** | What Blizzard writes about WoW Forever, from [its forum](https://us.forums.blizzard.com/en/wow), looked at every minute. The feed of [WoW Forever Info](https://wowforeverinfo.com/blue-tracker/) helps to find replies. No key |
-| **[Sims](https://github.com/boyaloxer/wow-mobile-sims)** | The simulator of [WoWSims](https://github.com/wowsims/forever), from their own releases: checked against their checksums, tried out before it is used, looked for anew every 6 hours. It runs on your computer and sends nothing anywhere |
+| **[Sims](https://github.com/boyaloxer/wow-mobile-sims)** | The simulator of [WoWSims](https://github.com/wowsims/forever), from their own releases: checked against their checksums, tried out before it is used, looked for anew every 6 hours. Every class and spec it simulates, set up by the code of its own page. It runs on your computer and sends nothing anywhere |
 | **[Custom Art](https://github.com/boyaloxer/wow-mobile-custom-art#adding-your-own)** | Your own pictures and fonts, turned into what the game can show, with glass in the colors of each picture. Nothing goes online |
 
 ## Is it safe?
@@ -47,7 +47,7 @@ Just want to use it? You don't need any of this: the [download](#download) is re
 <details>
 <summary><b>Build it from the code</b></summary>
 
-1. Install [Go](https://go.dev/dl/) (1.24 or newer).
+1. Install [Go](https://go.dev/dl/) (1.26 or newer).
 2. On this page press **Code**, then **Download ZIP**, and unzip it.
 3. Open a terminal in that folder and run `go build`. It makes `dock.exe` on Windows, or `dock` on a Mac.
 

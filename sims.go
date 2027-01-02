@@ -98,30 +98,31 @@ func (s *sims) open() error { // the one that was in use, if it is still there
 	return nil
 }
 
-// a new version has to do a sim first: WoWSims' own best rogue, with its own rotation
+// a new version has to do some sims first: what WoWSims itself starts with, for one who stabs, one who casts and one who is hit
 func (s *sims) proof(v *simsVersion) error {
-	d := v.rogue.defaults
-	gear := list{}
-	for _, g := range d["gear"].(list) {
-		gear = append(gear, obj{"id": num(g, "id"), "enchant": num(g, "enchant"), "suffix": num(g, "randomSuffix")})
-	}
-	req, left, err := v.job(obj{"class": "ROGUE", "race": "Human", "talents": d["talents"], "gear": gear, "rotation": d["rotation"], "consumables": d["consumables"], "raidBuffs": d["raidBuffs"], "individualBuffs": d["individualBuffs"], "debuffs": d["debuffs"], "fights": 500.0}, 1)
-	if err != nil {
-		return err
-	}
-	if len(left) > 0 {
-		return fmt.Errorf("it doesn't know its own %s", strings.Join(left, ", "))
-	}
-	res, stats, err := s.srv.sim(v, req, nil)
-	if err != nil {
-		return err
-	}
-	out, err := v.result(res, stats, req)
-	if err != nil {
-		return err
-	}
-	if n := num(out, "dps"); n < 200 || n > 20000 || len(arr(out, "damage")) < 5 || len(arr(out, "one", "rows")) < 3 {
-		return fmt.Errorf("its test sim came to %.0f DPS, which can't be right", n)
+	for _, key := range []string{"SpecRogue", "SpecDpsPriest", "SpecProtectionWarrior"} {
+		spec := v.pack.spec(key)
+		if spec == nil {
+			return fmt.Errorf("there is no %s in it", key)
+		}
+		req, left, page, err := v.job(v.own(spec, -1, 300), 1)
+		if err != nil {
+			return err
+		}
+		if len(left) > 0 {
+			return fmt.Errorf("it doesn't know its own %s", strings.Join(left, ", "))
+		}
+		res, stats, err := s.srv.sim(v, req, nil)
+		if err != nil {
+			return err
+		}
+		out, err := v.result(res, stats, req, page)
+		if err != nil {
+			return err
+		}
+		if n := num(out, "dps"); n < 50 || n > 20000 || len(arr(out, "damage")) < 3 || len(arr(out, "stats")) < 3 {
+			return fmt.Errorf("a test sim came to %.0f DPS, which can't be right", n)
+		}
 	}
 	return nil
 }
@@ -226,7 +227,11 @@ func (s *sims) lists(addons string) {
 	if st, err := os.Stat(filepath.Join(addons, simsData, "Data.lua")); err == nil && st.Size() > 10000 && s.s.Lists == want { // (a small one came with the addon)
 		return
 	}
-	if s.wrote(s.put(addons, simsData, "Sims data", "WoWSims' items and presets, written by the Charging Dock (WoW Mobile Companion App).", s.v.lists())) {
+	v, err := s.v.lists()
+	if err == nil {
+		err = s.put(addons, simsData, "Sims data", "WoWSims' items and presets, written by the Charging Dock (WoW Mobile Companion App).", v)
+	}
+	if s.wrote(err) {
 		s.s.Lists = want
 		s.keep()
 		s.say("ok", "Wrote WoWSims' items and presets for the phone.")
@@ -325,12 +330,12 @@ func (s *sims) grant(addons string, w *simsWish) {
 		fail(errors.New(why))
 		return
 	}
-	req, left, err := s.v.job(w.setup, rand.Int63n(1<<31))
+	s.answer(addons, obj{"id": w.id, "state": "working"}) // so the phone knows that somebody is there
+	req, left, page, err := s.v.job(w.setup, rand.Int63n(1<<31))
 	if err != nil {
 		fail(err)
 		return
 	}
-	s.answer(addons, obj{"id": w.id, "state": "working"}) // so the phone knows that somebody is there
 	res, stats, err := s.srv.sim(s.v, req, func(done, of int) {
 		s.Lock()
 		s.done, s.of = done, of
@@ -343,7 +348,7 @@ func (s *sims) grant(addons string, w *simsWish) {
 		fail(err)
 		return
 	}
-	out, err := s.v.result(res, stats, req)
+	out, err := s.v.result(res, stats, req, page)
 	if err != nil {
 		fail(err)
 		return

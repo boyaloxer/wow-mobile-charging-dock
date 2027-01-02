@@ -6,10 +6,13 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -75,11 +78,32 @@ func TestProto(t *testing.T) {
 	}
 }
 
+// a page with one class that has one spec. It answers what it is asked
+func littlePack(tag string) []byte {
+	can := obj{}
+	for n := 1; n <= 1100; n++ {
+		can[fmt.Sprint(n)] = 1.0 + float64(n%3)
+	}
+	lists := obj{"classes": list{"Priest", "Rogue"}, "phase": 2.0, "items": can, "carried": list{7.0}, "trees": obj{"PRIEST": list{obj{"name": "A", "talents": list{obj{"fieldName": "x", "fancyName": "X", "location": obj{"rowIdx": 0.0, "colIdx": 0.0}, "spellId": 1.0, "maxPoints": 3.0}}}}},
+		"specs": list{obj{"key": "SpecDpsPriest", "class": "PRIEST", "name": "Priest", "defaults": obj{"gear": list{obj{"id": 12.0, "e": 3.0}, false}, "talents": "3"}, "builds": list{obj{"name": "Pre|raid; \"x\"", "group": "G", "talents": "1"}}}}}
+	code := `var files = {}; function brainFile(n, t) { files[n] = JSON.parse(t) }
+var brain = {
+	async request(key, wish, seed) { await null; wish = JSON.parse(wish); if (wish.race === "Murloc") throw new Error("no such race"); if (wish.race === "slow") for (;;); return JSON.stringify({ left: ["Brand New Hat"], request: { key, seed, race: wish.race, knows: files["db.json"].items.map(i => i.id) } }) },
+	async lost() { await new Promise(() => {}) },
+};`
+	b := &bytes.Buffer{}
+	z := gzip.NewWriter(b)
+	l, _ := json.Marshal(lists)
+	json.NewEncoder(z).Encode(simsPack{Kind: simsPackKind, Tag: tag, Code: code, Lists: l})
+	z.Close()
+	return b.Bytes()
+}
+
 // a GitHub of its own, with a small WoWSims in it
 type fakeHub struct {
 	*httptest.Server
 	tag    string
-	break_ string // "sums", "db", "presets"
+	break_ string // "sums", "db", "page"
 	hits   []string
 }
 
@@ -92,14 +116,18 @@ func newHub(t *testing.T) *fakeHub {
 		f, _ := z.Create(simsProgram())
 		f.Write([]byte("the simulator " + h.tag))
 		z.Close()
-		if r.URL.Path == "/releases/latest/download/checksums.txt" {
-			http.Redirect(w, r, h.URL+"/releases/download/"+h.tag+"/checksums.txt", 302)
-			return
-		}
 		at := "/releases/download/" + h.tag + "/"
 		name := fmt.Sprintf("wowsimforever_%s_%s.zip", runtime.GOOS, runtime.GOARCH)
 		file := strings.TrimPrefix(r.URL.Path, "/"+h.tag+"/")
 		switch {
+		case r.URL.Path == "/ours/latest.txt":
+			fmt.Fprintln(w, h.tag)
+		case r.URL.Path == "/ours/"+h.tag+".json.gz":
+			tag := h.tag
+			if h.break_ == "page" {
+				tag = "v0.0.1"
+			}
+			w.Write(littlePack(tag))
 		case r.URL.Path == at+"checksums.txt":
 			sum := sha256.Sum256(pack.Bytes())
 			if h.break_ == "sums" {
@@ -115,7 +143,7 @@ message Raid { int32 x = 1; } message RaidSimResult {} message ComputeStatsReque
 				t.Error("?")
 			}
 		case file == "proto/common.proto":
-			fmt.Fprint(w, `enum Stat { StatStrength = 0; StatBlockValue = 1; StatArmor = 2; } enum Race { RaceUnknown = 0; RaceHuman = 4; } enum Profession { ProfessionUnknown = 0; Enchanting = 3; } message ConsumesSpec { int32 food_id = 5; repeated int32 elixir_ids = 6; }`)
+			fmt.Fprint(w, `enum Class { ClassUnknown = 0; ClassPriest = 5; ClassRogue = 6; } enum Stat { StatStrength = 0; StatBlockValue = 1; StatArmor = 2; } enum Race { RaceUnknown = 0; RaceHuman = 4; } enum Profession { ProfessionUnknown = 0; Enchanting = 3; } message ConsumesSpec { int32 food_id = 5; repeated int32 elixir_ids = 6; }`)
 		case file == "assets/database/db.json":
 			if h.break_ == "db" {
 				fmt.Fprint(w, `{"items":[]}`)
@@ -129,25 +157,9 @@ message Raid { int32 x = 1; } message RaidSimResult {} message ComputeStatsReque
 				e = append(e, fmt.Sprintf(`{"effectId":%d,"name":"Enchant %d","type":11,"icon":"x","phase":1}`, n, n))
 			}
 			for n := 1; n <= 60; n++ {
-				c = append(c, fmt.Sprintf(`{"id":%d,"name":"Food %d","type":%d,"effectIds":[1]}`, 5000+n, n, n%13))
+				c = append(c, fmt.Sprintf(`{"id":%d,"name":"Food %d","type":%d,"effectIds":[1],"classAllowlist":[5]}`, 5000+n, n, n%13))
 			}
 			fmt.Fprintf(w, `{"items":[%s],"enchants":[%s],"consumables":[%s],"zones":[{"id":1,"name":"The Pit"}],"npcs":[{"id":2,"name":"Old Bones"}],"encounters":[{"path":"Default/Raid Target","targets":[{"target":{"name":"Raid Target","level":63,"stats":[0,0,100]}}]}],"spellEffects":[{"id":1}]}`, strings.Join(i, ","), strings.Join(e, ","), strings.Join(c, ","))
-		case file == "ui/sim/talents/trees/rogue.json":
-			fmt.Fprint(w, `[{"name":"A","talents":[{"fieldName":"x","fancyName":"X","location":{"rowIdx":0,"colIdx":0},"spellId":1,"maxPoints":3}]},{"name":"B","talents":[]},{"name":"C","talents":[]}]`)
-		case file == "ui/sim/constants/other.ts":
-			fmt.Fprint(w, "export const CURRENT_PHASE = Phase.Phase2;")
-		case file == "ui/features/settings/model/consumables_auto_gen.ts":
-			fmt.Fprint(w, "export const GoodFood = { id: 5001 };\nexport const Elixir = { id: 5002 };\n")
-		case file == rogueAt+"apls/default.apl.json":
-			fmt.Fprint(w, `{"type":"TypeAPL","priorityList":[{"action":{"castSpell":{"spellId":{"spellId":11281,"rank":8}}}}],"valueVariables":[{"name":"Use Backstab","value":{"const":{"val":"true"}}},{"name":"Other","value":{}}]}`)
-		case file == rogueAt+"spec.ts":
-			fmt.Fprint(w, "gear: Presets.ONE_GEAR.gear,\nsimpleRotation: Presets.ROT,\nconsumables: Presets.FoodB,\ntalents: Presets.T1.data,\nraidBuffs: RaidBuffs.create({\n\tmarkOfTheWild: true,\n\tbattleShout: 1, // Rank 6\n}),\nindividualBuffs: IndividualBuffs.create({ a: true }),\ndebuffs: Debuffs.create({ b: 2 }),\n")
-		case file == rogueAt+"presets.ts" && h.break_ != "presets":
-			fmt.Fprint(w, "import One from './gear_sets/one.gear.json';\n//import Two from './gear_sets/two.gear.json';\nexport const T1 = PresetUtils.makePresetTalents('Talents one', '3-1-5');\nexport const ROT = RogueRotation.create({\n\tuseBackstab: false,\n});\nexport const ONE_GEAR = PresetUtils.makePresetGear('BiS', One, { group: 'Sword' });\nexport const FoodA = ConsumesSpec.create({\n\tfoodId: Consumables.GoodFood.id,\n\telixirIds: [Consumables.Elixir.id],\n});\nexport const FoodB = ConsumesSpec.create({\n\t...FoodA,\n\tfoodId: 5003,\n});\nconst SET = {\n\tname: 'x',\n\tconsumables: FoodB,\n};\nexport const B1 = PresetUtils.makePresetBuild('Pre-raid', {\n\tgroup: 'Sword things',\n\ttalents: T1,\n\trotation: ROT,\n\tgear: ONE_GEAR,\n\tsettings: SET,\n});\n")
-		case file == rogueAt+"presets.ts":
-			fmt.Fprint(w, "// moved")
-		case file == rogueAt+"gear_sets/one.gear.json":
-			fmt.Fprint(w, `{"items":[`+strings.Repeat(`{"id":12,"enchant":3},`, 16)+`{"id":12}]}`)
 		default:
 			t.Errorf("asked for %s", r.URL.Path)
 			w.WriteHeader(404)
@@ -165,7 +177,7 @@ func simsAt(t *testing.T) (*sims, *fakeHub, func(string)) {
 	os.MkdirAll(a.dir, 0o755)
 	a.set.AddOns = addons
 	h := newHub(t)
-	a.sims.net.web, a.sims.net.raw = h.URL, h.URL
+	a.sims.net.web, a.sims.net.raw, a.sims.net.pages = h.URL, h.URL, h.URL+"/ours"
 	a.sims.try = func(*simsVersion) error { return nil }
 	at := filepath.Join(dir, "_forever_", "WTF", "Account", "ME", "SavedVariables")
 	os.MkdirAll(at, 0o755)
@@ -208,19 +220,21 @@ func TestSimsVersions(t *testing.T) {
 		t.Fatalf("no version: %q", s.why)
 	}
 	data := written(s, simsData)
-	for _, want := range []string{"WoWMobile_SimsData = {", `version="1.0.1"`, "phase=2", `The Pit, Old Bones`, `{name="Talents one",text="3-1-5"}`, `group="Sword things"`, "foodId=5003", "elixirIds={5002}", "battleShout=1", `\n`} {
+	for _, want := range []string{"WoWMobile_SimsData = {", `version="1.0.1"`, "phase=2", `The Pit, Old Bones`, `key="SpecDpsPriest"`, `classes={"Priest","Rogue"}`, `;;2\n`, `;1\n`} {
 		if !strings.Contains(data, want) {
 			t.Errorf("the lists are without %s", want)
 		}
 	}
-	if strings.Contains(data, "|") || strings.Contains(data, `\"`) {
-		t.Error("a name could end its text")
+	root := readLua(data, simsData)
+	var spec obj
+	if root == nil || json.Unmarshal([]byte(str(root, "specs", "1", "data")), &spec) != nil || str(nth(arr(spec, "builds"), 0), "name") != `Preraid; "x"` {
+		t.Errorf("the lists aren't Lua, or the spec in them isn't JSON: %q", str(root, "specs", "1", "data"))
 	}
-	if root := readLua(data, simsData); root == nil || str(root, "rogue", "builds", "1", "name") != "Pre-raid" {
-		t.Error("the lists aren't Lua")
+	if row := strings.SplitN(str(root, "items", "1"), "\n", 2)[0]; strings.Count(row, ";") != 12 || strings.Contains(row, "|") {
+		t.Errorf("a name could end its text: %s", row)
 	}
 	// a new one that doesn't work: the old one stays, and the new one isn't tried again and again
-	for i, broken := range []string{"db", "presets", "test"} {
+	for i, broken := range []string{"db", "test"} {
 		h.tag, h.break_, s.s.Checked = fmt.Sprintf("v1.1.%d", i), broken, 0
 		if broken == "test" {
 			s.try = func(*simsVersion) error { return errors.New("0 DPS") }
@@ -236,6 +250,13 @@ func TestSimsVersions(t *testing.T) {
 			t.Errorf("%s: got the bad one again", broken)
 		}
 	}
+	// one without its page yet is asked for again later
+	h.tag, h.break_, s.s.Checked = "v1.1.9", "page", 0
+	s.step()
+	if s.s.Tag != "v1.0.1" || s.s.Bad == h.tag || s.why == "" {
+		t.Errorf("without its page: now %s, bad %s, %q", s.s.Tag, s.s.Bad, s.why)
+	}
+	s.next = time.Time{}
 	// and one that does
 	h.tag, h.break_, s.s.Checked = "v1.2.0", "", 0
 	s.try = func(*simsVersion) error { return nil }
@@ -274,7 +295,7 @@ func TestSimsAsk(t *testing.T) {
 	s.step()
 	for i := 1; i <= simsSlots; i++ {
 		root := readLua(written(s, fmt.Sprint(simsNew, i)), simsNew)
-		if str(root, "id") != "77" || str(root, "state") != "failed" || !strings.Contains(str(root, "why"), "rogues") {
+		if str(root, "id") != "77" || str(root, "state") != "failed" || !strings.Contains(str(root, "why"), "update the Sims addon") && !strings.Contains(str(root, "why"), "Update the Sims addon") {
 			t.Fatalf("%d: %v", i, root)
 		}
 	}
@@ -293,58 +314,43 @@ func TestWithLists(t *testing.T) {
 	}
 }
 
-func TestSimsJob(t *testing.T) {
+func TestSimsPage(t *testing.T) {
 	s, _, _ := simsAt(t)
 	addon(s)
 	s.step()
-	gear := list{}
-	for i := 0; i < 17; i++ {
-		gear = append(gear, obj{})
+	in := s.v.own(s.v.pack.spec("SpecDpsPriest"), 0, 1000)
+	if str(in, "talents") != "1" || num(arr(in, "gear")[0], "enchant") != 3 || num(in, "fights") != 1000 {
+		t.Errorf("its own setup: %v", in)
 	}
-	gear[0], gear[10], gear[11] = obj{"id": 99999.0, "name": "Brand New Hat"}, obj{"id": 10.0, "enchant": 3.0}, obj{"id": 22.0, "enchant": 77.0}
-	in := obj{"class": "ROGUE", "race": "Human", "talents": "3-1-5", "gear": gear, "rotation": obj{"useBackstab": false, "useBackstabRank9": true}, "consumables": obj{"foodId": 5003.0, "elixirIds": list{5002.0, 4.0}, "nonsense": 5.0}, "fights": 1e9, "fight": obj{"duration": 1.0, "targets": 3.0, "armor": 50.0}, "raidBuffs": obj{"x": true, "y": "text"}}
-	req, left, err := s.v.job(in, 9)
+	in["race"] = "Human"
+	req, left, g, err := s.v.job(in, 9)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := arr(nth(arr(req, "raid", "parties"), 0), "players")[0]
-	if len(left) != 1 || left[0] != "Brand New Hat" {
-		t.Errorf("left out %v", left)
+	if len(left) != 1 || str(req, "seed") != "9" || str(req, "race") != "Human" || len(arr(req, "knows")) != 2 {
+		t.Errorf("%v, left out %v", req, left)
 	}
-	if e := arr(p, "equipment", "items"); dig(e[10], "enchant") != nil {
-		t.Error("a ring enchant without Enchanting")
+	if err := g.call("lost", &obj{}); err == nil {
+		t.Error("waited for what never comes")
 	}
-	if c, _ := dig(p, "consumables").(obj); c["foodId"] != 5003.0 || len(c["elixirIds"].(list)) != 1 || c["nonsense"] != nil {
-		t.Errorf("consumables %v", c)
+	if err := g.call("nothing", &obj{}); err == nil {
+		t.Error("called what isn't there")
 	}
-	if num(req, "simOptions", "iterations") != 100000 || num(req, "encounter", "duration") != 10 || len(arr(req, "encounter", "targets")) != 3 {
-		t.Error("the limits aren't kept")
-	}
-	if b, _ := dig(req, "raid", "buffs").(obj); len(b) != 1 {
-		t.Errorf("buffs %v", b)
-	}
-	r, _ := dig(p, "rotation").(obj)
-	if x := fmt.Sprint(r); !strings.Contains(x, "25300") || strings.Contains(x, "11281") || str(arr(r, "valueVariables")[0], "value", "const", "val") != "false" {
-		t.Errorf("rotation %v", x)
-	}
-	if fmt.Sprint(s.v.rogue.rotation) == fmt.Sprint(r) || !strings.Contains(fmt.Sprint(s.v.rogue.rotation), "11281") {
-		t.Error("the rotation itself was changed")
-	}
-	in["professions"] = list{"Enchanting"}
-	req, left, _ = s.v.job(in, 9)
-	if e := arr(nth(arr(nth(arr(req, "raid", "parties"), 0), "players"), 0), "equipment", "items"); num(e[10], "enchant") != 3 || len(left) != 2 {
-		t.Errorf("with Enchanting: %v %v", e[10], left)
-	}
-	for k, v := range map[string]any{"race": "Murloc", "talents": "9-9", "class": "MAGE"} {
+	for k, v := range map[string]string{"race": "Murloc", "talents": "9-9", "spec": "SpecHolyPaladin"} {
 		x := copyOf(in)
 		x[k] = v
-		if _, _, err := s.v.job(x, 1); err == nil {
+		if _, _, _, err := s.v.job(x, 1); err == nil {
 			t.Errorf("%s %v went through", k, v)
+		}
+	}
+	for _, bad := range [][]byte{nil, []byte("x"), littlePack("v9.9.9"), littlePack("v1.0.1")[:200]} {
+		if _, err := readPack(bad, "v1.0.1"); err == nil {
+			t.Error("a broken page was used")
 		}
 	}
 }
 
-// SIMS=1 go test -run TestRealSims: with WoWSims' real simulator, from GitHub
+// SIMS=1 go test -run TestRealSims -v: with WoWSims' real simulator, from GitHub. SIMSDIR: a folder that has it already
 func TestRealSims(t *testing.T) {
 	if os.Getenv("SIMS") == "" {
 		t.Skip()
@@ -360,11 +366,36 @@ func TestRealSims(t *testing.T) {
 	if s.v == nil {
 		t.Fatal(s.why)
 	}
-	phone(`{ ["id"] = 5, ["setup"] = { ["class"] = "ROGUE", ["race"] = "Human", ["talents"] = "005320011-320003-025210231321101151", ["gear"] = { { ["id"] = 16707, ["enchant"] = 2543 } }, ["fights"] = 1000 } }`)
+	phone(`{ ["id"] = 5, ["setup"] = { ["spec"] = "SpecRogue", ["class"] = "ROGUE", ["race"] = "Human", ["talents"] = "005320011-320003-025210231321101151", ["gear"] = { { ["id"] = 16707, ["enchant"] = 2543 } }, ["fights"] = 1000 } }`)
 	s.step()
 	root := readLua(written(s, simsNew+"3"), simsNew)
 	if str(root, "state") != "done" || num(root, "dps") < 15 {
 		t.Fatal(str(root, "state"), str(root, "why"), num(root, "dps"))
 	}
-	t.Log(num(root, "dps"), str(root, "damage", "1", "name"), num(root, "took"))
+	for _, x := range arr(s.v.pack.lists, "specs") { // what each spec starts with: what did the damage has to add up
+		key := str(x, "key")
+		req, left, g, err := s.v.job(s.v.own(x.(obj), -1, 500), 7)
+		if err != nil || len(left) > 0 {
+			t.Error(key, err, left)
+			continue
+		}
+		res, stats, err := s.srv.sim(s.v, req, nil)
+		if err != nil {
+			t.Error(key, err)
+			continue
+		}
+		out, err := s.v.result(res, stats, req, g)
+		if err != nil {
+			t.Error(key, err)
+			continue
+		}
+		sum := 0.0
+		for _, d := range arr(out, "damage") {
+			sum += num(d, "dps")
+		}
+		if dps := num(out, "dps"); dps < 100 || math.Abs(sum-dps) > dps*.01 {
+			t.Errorf("%s: %.1f DPS, its parts come to %.1f", key, dps, sum)
+		}
+		t.Logf("%s %.1f", key, num(out, "dps"))
+	}
 }
