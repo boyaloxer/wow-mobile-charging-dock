@@ -137,7 +137,11 @@ const snapshot = (x: Host, given: Given[], ready: Ready[]) => {
 };
 
 // ---- what is asked for, into the page
+const LISTS = ['elixirIds', 'extraIds'];
 const apply = (x: Host, w: any): string[] => {
+	// (an empty table of the game's is no list)
+	for (const k of ['professions', 'gear', 'swap']) if (w[k] && !Array.isArray(w[k])) delete w[k];
+	if (w.cons) for (const k of LISTS) if (w.cons[k] && !Array.isArray(w.cons[k])) delete w.cons[k];
 	const { player, sim } = x, left: string[] = [];
 	const given = inputsOf(x.config), ready = readyOf(x);
 	const race = (Race as any)['Race' + w.race];
