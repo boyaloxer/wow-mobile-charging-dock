@@ -52,3 +52,7 @@ func startsWithComputer() bool     { return false }
 func keepBoot()                    {}
 
 func showFile(p string) { exec.Command("/usr/bin/open", "-R", p).Start() }
+
+func quiet(c *exec.Cmd) {}
+
+func tie(c *exec.Cmd) {}

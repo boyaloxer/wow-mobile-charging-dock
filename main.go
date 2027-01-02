@@ -3,7 +3,7 @@
 
 // The Charging Dock (WoW Mobile Companion App): an addon can't go online, so this brings WoW Mobile's apps what they need from there. So far that is
 // auction prices from Umbral Market for the Market app, Warcraft Logs, with the player's own key, for the Logs app, and what Blizzard writes on its
-// forum for the Blue Posts app.
+// forum for the Blue Posts app. For the Sims app it gets WoWSims' simulator and runs it.
 package main
 
 import (
@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "0.35"
+const version = "0.36"
 const home = "https://umbralmarket.com"
 const port = "47616"
 
@@ -70,6 +70,7 @@ type settings struct {
 	AutoUpdate      bool  // new versions of the dock come without asking
 	LogsOn, LogsOff bool  // Warcraft Logs: allowed to go online; turned off
 	PostsOff        bool  // no blue posts
+	SimsOff         bool  // no simulations
 }
 
 type app struct {
@@ -98,6 +99,7 @@ type app struct {
 	runID    string // another one after each start: an open page then loads itself again
 	logs     *logs
 	posts    *posts
+	sims     *sims
 	art      *gallery
 	update   *updater
 	seen     house // where the last character plays, as the game wrote it down
@@ -400,6 +402,7 @@ func newApp(dir, base string) *app {
 	a.counted()
 	a.logs = newLogs(a, wclHome)
 	a.posts = newPosts(a, forumHome, feedHome)
+	a.sims = newSims(a)
 	a.art = newGallery(a, dir)
 	a.update = newUpdater(a)
 	if canBoot {
@@ -419,6 +422,7 @@ type view struct {
 	Off, Boot, CanBoot                                                                       bool
 	Logs                                                                                     logsView
 	Posts                                                                                    postsView
+	Sims                                                                                     simsView
 	Art                                                                                      artView
 	Update                                                                                   updateView
 	AutoUpdate                                                                               bool
@@ -441,9 +445,9 @@ func (a *app) counted() {
 
 func (a *app) view() view {
 	a.Lock()
-	addons, on, off, noPosts := a.set.AddOns, a.set.LogsOn, a.set.LogsOff, a.set.PostsOff
+	addons, on, off, noPosts, noSims := a.set.AddOns, a.set.LogsOn, a.set.LogsOff, a.set.PostsOff, a.set.SimsOff
 	a.Unlock()
-	logs, pics, blues := a.logs.view(addons, on, off), a.art.view(addons), a.posts.view(addons, noPosts)
+	logs, pics, blues, fights := a.logs.view(addons, on, off), a.art.view(addons), a.posts.view(addons, noPosts), a.sims.view(addons, noSims)
 	a.Lock()
 	defer a.Unlock()
 	v := view{Version: version, State: a.state, Why: a.why, Region: a.set.House.Region, Ruleset: a.set.House.Ruleset, Faction: a.set.House.Faction, AddOns: a.set.AddOns, WriteErr: a.writeErr,
@@ -453,7 +457,7 @@ func (a *app) view() view {
 	}
 	v.Art, v.Update, v.AutoUpdate = pics, a.update.view(), a.set.AutoUpdate
 	v.Logs, v.Off, v.Boot, v.CanBoot = logs, a.set.Off, a.set.Boot, canBoot
-	v.Posts = blues
+	v.Posts, v.Sims = blues, fights
 	v.Doing, v.Run, v.Made = a.doing, a.runID, a.set.Made
 	when := func(path ...string) int64 {
 		if st, err := os.Stat(filepath.Join(path...)); err == nil {
@@ -510,7 +514,7 @@ func (a *app) change(in map[string]any) error {
 		if v != a.set.AddOns {
 			a.set.AddOns, a.looked = v, time.Time{}
 			go a.art.check()
-			for _, x := range []string{"market", "logs", "art", "posts"} {
+			for _, x := range []string{"market", "logs", "art", "posts", "sims"} {
 				a.j.add(x, "info", "The AddOns folder is now %s", v)
 			}
 			if !a.busy && len(a.store.Items) > 0 {
@@ -523,7 +527,7 @@ func (a *app) change(in map[string]any) error {
 	}
 	if v, ok := in["paused"].(bool); ok {
 		if a.set.Paused != v {
-			for _, x := range []string{"market", "logs", "art", "posts"} {
+			for _, x := range []string{"market", "logs", "art", "posts", "sims"} {
 				a.j.add(x, "info", "%s", map[bool]string{true: "Paused: nothing goes online.", false: "Going on after the pause."}[v])
 			}
 		}
@@ -538,10 +542,10 @@ func (a *app) change(in map[string]any) error {
 		}
 		a.set.Boot = v
 	}
-	for k, to := range map[string]*bool{"off": &a.set.Off, "logsOn": &a.set.LogsOn, "logsOff": &a.set.LogsOff, "postsOff": &a.set.PostsOff} {
+	for k, to := range map[string]*bool{"off": &a.set.Off, "logsOn": &a.set.LogsOn, "logsOff": &a.set.LogsOff, "postsOff": &a.set.PostsOff, "simsOff": &a.set.SimsOff} {
 		if v, ok := in[k].(bool); ok {
 			if *to != v {
-				a.j.add(map[string]string{"off": "market", "postsOff": "posts"}[k]+map[bool]string{true: "logs"}[strings.HasPrefix(k, "logs")], "info", "%s", map[string]string{"offtrue": "Turned off.", "offfalse": "Turned on.", "logsOntrue": "Allowed to go online.", "logsOnfalse": "Not allowed online any more.", "logsOfftrue": "Turned off.", "logsOfffalse": "Turned on.", "postsOfftrue": "Turned off.", "postsOfffalse": "Turned on."}[fmt.Sprint(k, v)])
+				a.j.add(map[string]string{"off": "market", "postsOff": "posts", "simsOff": "sims"}[k]+map[bool]string{true: "logs"}[strings.HasPrefix(k, "logs")], "info", "%s", map[string]string{"offtrue": "Turned off.", "offfalse": "Turned on.", "logsOntrue": "Allowed to go online.", "logsOnfalse": "Not allowed online any more.", "logsOfftrue": "Turned off.", "logsOfffalse": "Turned on.", "postsOfftrue": "Turned off.", "postsOfffalse": "Turned on.", "simsOfftrue": "Turned off.", "simsOfffalse": "Turned on."}[fmt.Sprint(k, v)])
 			}
 			*to = v
 		}
@@ -619,6 +623,7 @@ func (a *app) handler(host, key string, quit func()) http.Handler {
 		a.nudgeIfDue(before)
 		a.logs.nudge()
 		a.posts.nudge()
+		a.sims.nudge()
 	})
 	m.HandleFunc("POST /key", func(w http.ResponseWriter, r *http.Request) { // it is tried, kept on this computer, and never given out again
 		var in struct{ ID, Secret string }
@@ -753,18 +758,19 @@ func main() {
 	rand.Read(k)
 	a := newApp(dir, home)
 	a.runID = fmt.Sprint(time.Now().UnixNano())
-	for _, x := range []string{"market", "logs", "art", "posts"} {
+	for _, x := range []string{"market", "logs", "art", "posts", "sims"} {
 		a.j.add(x, "info", "Charging Dock %s started.", version)
 	}
 	go a.run()
 	go a.logs.run()
 	go a.posts.run()
+	go a.sims.run()
 	go a.art.check()
 	go a.update.run()
 	if len(os.Args) < 2 || os.Args[1] != "-quiet" { // (started with the computer: no window)
 		go openBrowser("http://" + addr)
 	}
 	log.Fatal(http.Serve(l, a.handler(addr, hex.EncodeToString(k), func() {
-		go func() { time.Sleep(200 * time.Millisecond); os.Exit(0) }()
+		go func() { time.Sleep(200 * time.Millisecond); a.sims.srv.kill(); os.Exit(0) }()
 	})))
 }

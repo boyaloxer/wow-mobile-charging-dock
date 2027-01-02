@@ -8,7 +8,7 @@ NAME = "Charging Dock (WoW Mobile Companion App)"; VERSION = re.search(r'version
 ABOUT = """Charging Dock %s (WoW Mobile Companion App)
 
 Keeps the apps on your WoW Mobile phone charged with what an addon can't get by itself: prices for the Market app,
-Warcraft Logs for the Logs app, and Blizzard's posts for the Blue Posts app. You need the WoW Mobile addon, and the apps you want.
+Warcraft Logs for the Logs app, Blizzard's posts for the Blue Posts app, and simulations for the Sims app. You need the WoW Mobile addon, and the apps you want.
 
 %s
 Its window opens. Check in the settings that it has the right AddOns folder.
@@ -22,12 +22,16 @@ Start WoW again. From then on, /reload in the game brings in what is new.
 
 Blue Posts: nothing to set up. New posts from Blizzard's forum are looked for every minute.
 
+Sims: nothing to set up. Once the Sims addon is installed, the dock gets the simulator of WoWSims from GitHub (about
+20 MB), keeps it up to date, and runs it when you press Simulate on your phone.
+
 Custom Art: add pictures for behind your phone's screen, or a frame around it. Restart WoW to see new ones.
 
 You can close the window: the dock keeps running. Open it again to get the window back. "Quit" is in the settings.
 
 Prices by Umbral Market, https://umbralmarket.com/forever
 Logs by Warcraft Logs, https://www.warcraftlogs.com
+Simulations by WoWSims, https://github.com/wowsims/forever (MIT License)
 Blue posts from Blizzard's forum, found with the help of WoW Forever Info, https://wowforeverinfo.com
 
 Copyright (C) 2026 boyaloxer. Free software under the GPL-2.0-only: see License.txt.

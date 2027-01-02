@@ -101,3 +101,33 @@ func startWithComputer(on bool) error { // Windows' own list for this user
 func standAlone() bool { return false }
 
 func showFile(p string) { exec.Command("explorer", "/select,"+p).Start() }
+
+// a helper program: no window, and the game comes first
+func quiet(c *exec.Cmd) {
+	const noWindow, belowNormal = 0x08000000, 0x00004000
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: noWindow | belowNormal}
+}
+
+// what is given to it ends when the dock does, however that happens
+func tie(c *exec.Cmd) {
+	k := syscall.NewLazyDLL("kernel32.dll")
+	if helpers == 0 {
+		h, _, _ := k.NewProc("CreateJobObjectW").Call(0, 0)
+		if h == 0 {
+			return
+		}
+		var info [144]byte // JOBOBJECT_EXTENDED_LIMIT_INFORMATION on 64 bit
+		info[17] = 0x20    // LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE (0x2000)
+		if ok, _, _ := k.NewProc("SetInformationJobObject").Call(h, 9, uintptr(unsafe.Pointer(&info[0])), unsafe.Sizeof(info)); ok == 0 {
+			return
+		}
+		helpers = h
+	}
+	const terminate, setQuota = 1, 0x100
+	if p, err := syscall.OpenProcess(terminate|setQuota, false, uint32(c.Process.Pid)); err == nil {
+		k.NewProc("AssignProcessToJobObject").Call(helpers, uintptr(p))
+		syscall.CloseHandle(p)
+	}
+}
+
+var helpers uintptr

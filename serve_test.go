@@ -31,6 +31,12 @@ func TestServe(t *testing.T) {
 		os.WriteFile(filepath.Join(a.set.AddOns, postsApp, postsApp+".toc"), []byte("## Title: WoW Mobile: Blue Posts\n## Version: 0.1\n## Dependencies: WoWMobile"), 0o644)
 		go a.posts.run()
 	}
+	if at := os.Getenv("SIMSDIR"); at != "" { // and the real WoWSims
+		a.sims.base = at
+		os.MkdirAll(filepath.Join(a.set.AddOns, simsApp), 0o755)
+		os.WriteFile(filepath.Join(a.set.AddOns, simsApp, simsApp+".toc"), []byte("## Title: WoW Mobile: Sims\n## Version: 0.1\n## Dependencies: WoWMobile"), 0o644)
+		go a.sims.run()
+	}
 	s := &http.Server{Addr: "127.0.0.1:47999", Handler: a.handler("127.0.0.1:47999", "k", func() {})}
 	go s.ListenAndServe()
 	time.Sleep(100 * time.Second)

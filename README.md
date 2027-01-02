@@ -13,7 +13,7 @@ The official companion app for the [WoW Mobile](https://github.com/boyaloxer/wow
 3. Leave it open while you play. The game sees new data after `/reload`, and new pictures after a restart.
 
 Windows and macOS warn the first time, because the program isn't signed by a known publisher. On Windows press **More info**, then **Run anyway**. On a Mac
-(macOS 13 or newer) allow it under System Settings > Privacy & Security. Tried on a Mac with Market; Logs, Blue Posts and Custom Art not yet.
+(macOS 13 or newer) allow it under System Settings > Privacy & Security. Tried on a Mac with Market; Logs, Blue Posts, Sims and Custom Art not yet.
 
 ## What each app gets
 
@@ -22,6 +22,7 @@ Windows and macOS warn the first time, because the program isn't signed by a kno
 | **[Market](https://github.com/boyaloxer/wow-mobile-market)** | Your auction house's prices, once an hour. Data by [Umbral Market](https://umbralmarket.com/forever) |
 | **[Logs](https://github.com/boyaloxer/wow-mobile-logs#your-warcraft-logs-key)** | Rankings, players, guilds and fights, with your own free key. Data by [Warcraft Logs](https://www.warcraftlogs.com) |
 | **[Blue Posts](https://github.com/boyaloxer/wow-mobile-blue-posts)** | What Blizzard writes about WoW Forever, from [its forum](https://us.forums.blizzard.com/en/wow), looked at every minute. The feed of [WoW Forever Info](https://wowforeverinfo.com/blue-tracker/) helps to find replies. No key |
+| **[Sims](https://github.com/boyaloxer/wow-mobile-sims)** | The simulator of [WoWSims](https://github.com/wowsims/forever), from their own releases: checked against their checksums, tried out before it is used, looked for anew every 6 hours. It runs on your computer and sends nothing anywhere |
 | **[Custom Art](https://github.com/boyaloxer/wow-mobile-custom-art#adding-your-own)** | Your own pictures and fonts, turned into what the game can show, with glass in the colors of each picture. Nothing goes online |
 
 ## Is it safe?
