@@ -247,7 +247,9 @@ const statsOf = (x: Host, stats: any) => {
 };
 
 // ---- what the phone shows for a spec
-const idOf = (a: any) => (a?.spellId ? { spell: a.spellId } : a?.itemId ? { item: a.itemId } : {});
+const picture = (a: any) => a?.iconUrl?.match(/([\w-]+)\.(?:jpg|png|webp)/)?.[1];
+const idOf = (a: any) => (a?.spellId ? { spell: a.spellId } : a?.itemId ? { item: a.itemId } : picture(a) ? { icon: picture(a) } : {});
+const words = (t: any) => (typeof t === 'string' ? t.replace(/<\/p>\s*<p>/g, ' ').replace(/<[^>]*>/g, '').trim() || undefined : undefined);
 const needOf = (x: Host, show: (p: any) => boolean, trees: any[]): string | boolean => {
 	const was = x.player.getTalentsString();
 	const blank = trees.map(t => t.talents.map(() => 0));
@@ -323,7 +325,7 @@ const specOut = async (config: any) => {
 	const known = builds.map(b => JSON.stringify(b.gear));
 	const gear = (config.presets.gear || []).map((g: any) => ({ name: g.name, group: g.group || undefined, gear: gearOut(sim.db.lookupEquipmentSpec(g.gear).asSpec()) })).filter((g: any) => !known.includes(JSON.stringify(g.gear)));
 	const opts = given.map(({ id, input, kind, rotation, head }) => {
-		const o: any = { id, kind, rotation, head, label: input.label || undefined, tip: input.labelTooltip || undefined, ...idOf(input.actionId) };
+		const o: any = { id, kind, rotation, head, label: input.label || undefined, tip: words(input.labelTooltip), ...idOf(input.actionId) };
 		if (input.showWhen) {
 			const when = whenOf(x, { id, input, kind, rotation }, given, trees), by = when.map(w => given.find(g => g.id === w.id)!), was = by.map(g => g.input.getValue(player));
 			by.forEach((g, i) => g.input.setValue(player, when[i].values[0]));
@@ -332,7 +334,7 @@ const specOut = async (config: any) => {
 			if (n !== true) o.need = n || undefined;
 			if (when.length) o.when = when; else if (n === false && !input.showWhen(player)) o.hidden = true;
 		}
-		if (kind === 'enum') o.values = iconEnumValues(input, player).map((v: any) => ({ v: v.value, name: v.name || v.text || undefined, ...idOf(v.actionId) }));
+		if (kind === 'enum') o.values = iconEnumValues(input, player).map((v: any) => ({ v: v.value, name: v.name || v.text || words(v.tooltip), ...idOf(v.actionId) }));
 		if (kind === 'number') { o.max = input.max; o.float = input.float || undefined; o.low = input.positive ? 0 : undefined; }
 		if (kind === 'bool' && input.value !== undefined) o.value = input.value;
 		return o;

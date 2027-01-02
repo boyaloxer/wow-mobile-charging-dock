@@ -16,11 +16,11 @@ import (
 )
 
 type simsDB struct {
-	raw                                                  obj
-	items, enchants, suffixes, consumes, spells, effects map[int]obj
-	zones, npcs, factions                                map[int]obj
-	byEffect                                             map[int]list // one effect can be several enchants
-	points                                               map[int]obj
+	raw                                                            obj
+	items, enchants, suffixes, consumes, spells, effects, pictures map[int]obj
+	zones, npcs, factions                                          map[int]obj
+	byEffect                                                       map[int]list // one effect can be several enchants
+	points                                                         map[int]obj
 }
 
 func nth(l list, i int) any {
@@ -45,6 +45,7 @@ func readSimsDB(file string) (*simsDB, error) {
 	}
 	d.items, d.enchants, d.suffixes = byID(arr(d.raw, "items"), "id"), byID(arr(d.raw, "enchants"), "effectId"), byID(arr(d.raw, "randomSuffixes"), "id")
 	d.consumes, d.spells, d.effects = byID(arr(d.raw, "consumables"), "id"), byID(arr(d.raw, "spellIcons"), "id"), byID(arr(d.raw, "spellEffects"), "id")
+	d.pictures = byID(arr(d.raw, "itemIcons"), "id")
 	d.zones, d.npcs, d.factions = byID(arr(d.raw, "zones"), "id"), byID(arr(d.raw, "npcs"), "id"), byID(arr(d.raw, "factions"), "id")
 	d.points, d.byEffect = byID(arr(d.raw, "itemEffectRandPropPoints"), "ilvl"), map[int]list{}
 	for _, e := range arr(d.raw, "enchants") {
@@ -242,6 +243,9 @@ func (v *simsVersion) icons(x any) {
 			if y["name"] == nil && y["label"] == nil {
 				y["name"] = str(s, "name")
 			}
+		}
+		if i := v.db.pictures[int(num(y, "item"))]; i != nil && num(y, "item") > 0 && y["name"] == nil && y["label"] == nil {
+			y["name"] = str(i, "name")
 		}
 		for _, e := range y {
 			v.icons(e)
